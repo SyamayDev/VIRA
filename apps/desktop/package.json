@@ -1,0 +1,65 @@
+{
+  "name": "vira-desktop",
+  "productName": "VIRA",
+  "version": "0.1.0",
+  "description": "VIRA - Virtual Intelligent Room Assistant, companion desktop 3D",
+  "private": true,
+  "main": "./out/main/main.js",
+  "scripts": {
+    "dev": "electron-vite dev",
+    "build": "electron-vite build",
+    "start": "electron-vite preview",
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "test": "vitest run",
+    "package": "electron-vite build && electron-builder --win --dir"
+  },
+  "dependencies": {
+    "@fontsource-variable/plus-jakarta-sans": "^5.3.1",
+    "@pixiv/three-vrm": "^3.7.0",
+    "@pixiv/three-vrm-animation": "^3.7.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "three": "^0.188.0"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "@types/three": "^0.188.0",
+    "@vitejs/plugin-react": "^6.4.0",
+    "electron": "^45.8.2",
+    "electron-builder": "^26.18.0",
+    "electron-vite": "^6.0.0",
+    "playwright-core": "^1.66.1",
+    "typescript": "^7.1.2",
+    "vite": "^8.4.5",
+    "vitest": "^5.1.2"
+  },
+  "author": "VIRA",
+  "build": {
+    "appId": "id.vira.companion",
+    "productName": "VIRA",
+    "directories": {
+      "output": "../../dist",
+      "buildResources": "resources"
+    },
+    "electronDist": "node_modules/electron/dist",
+    "files": [
+      "out/**",
+      "resources/**",
+      "package.json",
+      "!node_modules/**"
+    ],
+    "asar": true,
+    "win": {
+      "target": "dir",
+      "icon": "resources/icon.ico"
+    },
+    "electronLanguages": [
+      "id",
+      "en-US"
+    ],
+    "npmRebuild": false,
+    "publish": null
+  }
+}

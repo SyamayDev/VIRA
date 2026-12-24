@@ -1,0 +1,25 @@
+[project]
+name = "vira-core"
+version = "0.1.0"
+description = "Layanan inti VIRA: otak, suara, memori, dan kendali komputer"
+requires-python = ">=3.11,<3.13"
+
+[tool.ruff]
+line-length = 180
+target-version = "py311"
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "ASYNC", "RUF", "SIM", "S"]
+# Alat VIRA memang membuka program dan membaca hasilnya, jadi aturan subprocess umum tidak berguna di sini.
+# Kegagalan di batas layanan ditangkap luas supaya satu fitur tidak menjatuhkan semuanya.
+ignore = ["E701", "E702", "E741", "S603", "S606", "S607", "S110", "S608", "UP042", "RUF001", "RUF002", "RUF003", "SIM105", "SIM108", "ASYNC109", "ASYNC110", "ASYNC240", "S311", "E501"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/*" = ["S", "RUF012"]
+"tests/live/*" = ["E402"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+asyncio_mode = "auto"
+markers = ["live: memakai model asli di laptop ini"]
+addopts = "-q"

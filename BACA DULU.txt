@@ -1,0 +1,37 @@
+VIRA - Virtual Intelligent Room Assistant
+Dibuat oleh Syahril Maimubdy
+
+CARA MEMASANG
+1. Pastikan folder ini sudah diekstrak (klik kanan zip, pilih Extract All).
+   Taruh di tempat yang pendek, misalnya C:\VIRA. Jangan di OneDrive.
+2. Klik dua kali "Pasang VIRA.bat".
+3. Baca daftar yang akan dipasang, ketik Y, lalu Enter.
+4. Tunggu sampai muncul "Selesai". Butuh internet, sekitar 8 sampai 18 GB
+   tergantung laptopnya. Kalau terputus, jalankan lagi, unduhannya dilanjutkan.
+5. Buka VIRA lewat pintasan di desktop. Jawaban pertamanya bisa makan
+   satu sampai dua menit, sesudah itu jauh lebih cepat.
+
+YANG DIBUTUHKAN
+Windows 11 64-bit, RAM 16 GB, ruang kosong 12 sampai 25 GB.
+Sebaiknya ada kartu grafis NVIDIA dengan VRAM 8 GB ke atas.
+Tanpa itu VIRA tetap jalan, tetapi jawabannya lambat.
+
+CARA MEMAKAI
+Bicara        : Ctrl + Alt + V, bicara, lalu tekan sekali lagi
+Mengetik      : klik dua kali badan VIRA
+Memindahkan   : tekan dan seret badan VIRA
+Sembunyi      : Ctrl + Alt + H
+Keluar        : klik kanan ikon VIRA di pojok kanan bawah layar
+
+KALAU ADA MASALAH
+- Peringatan biru Windows: wajar untuk program baru tanpa sertifikat berbayar.
+  Klik "More info", lalu "Run anyway", hanya kalau kamu percaya sumbernya.
+- Program keamanan menolak berkas: buka riwayat program keamanannya dan lihat
+  berkas apa yang ditolak. Izinkan hanya kalau kamu setuju, lalu pasang lagi.
+- VIRA bilang otaknya belum nyala: buka Ollama dari Start Menu.
+- Masalah lain: lihat docs\TROUBLESHOOTING.md
+
+MENGHAPUS
+Di Pengaturan, matikan "Buka VIRA saat laptop menyala", keluar dari VIRA,
+lalu hapus folder ini dan pintasannya.
+Ollama bisa dihapus lewat Settings, Apps.

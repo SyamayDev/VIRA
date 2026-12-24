@@ -1,0 +1,10 @@
+data/
+models/
+bin/
+dist/
+unduhan/
+.venv/
+__pycache__/
+node_modules/
+out/
+*.log

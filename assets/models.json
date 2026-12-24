@@ -1,0 +1,212 @@
+{
+  "catatan": "Daftar semua model dan program pendukung yang diunduh VIRA. Dipakai oleh scripts/download_models.py. Tujuan relatif terhadap folder models/, kecuali zip yang dibuka ke folder unzip dari akar proyek.",
+  "groups": {
+    "karakter": {
+      "judul": "Karakter 3D untuk VIRA",
+      "each": true,
+      "files": [
+        {
+          "url": "https://raw.githubusercontent.com/madjin/vrm-samples/master/vroid/beta/Sendagaya_Shino.vrm",
+          "dest": "vrm/Sendagaya_Shino.vrm",
+          "license": "CC0-1.0"
+        },
+        {
+          "url": "https://raw.githubusercontent.com/madjin/vrm-samples/master/vroid/beta/Victoria_Rubin.vrm",
+          "dest": "vrm/Victoria_Rubin.vrm",
+          "license": "CC0-1.0"
+        },
+        {
+          "url": "https://raw.githubusercontent.com/madjin/vrm-samples/master/vroid/beta/Vivi.vrm",
+          "dest": "vrm/Vivi.vrm",
+          "license": "CC0-1.0"
+        },
+        {
+          "url": "https://raw.githubusercontent.com/madjin/vrm-samples/master/vroid/beta/HairSample_Female.vrm",
+          "dest": "vrm/HairSample_Female.vrm",
+          "license": "CC0-1.0"
+        },
+        {
+          "url": "https://raw.githubusercontent.com/madjin/vrm-samples/master/vroid/stable/AvatarSample_A.vrm",
+          "dest": "vrm/AvatarSample_A.vrm",
+          "sha256": "b86b0b8a66d48911431d6f920a5211a974226f83aa672eca3f3dfade58ac346e",
+          "license": "VRoid, bebas dipakai dan diubah, hak cipta tetap pada pixiv"
+        },
+        {
+          "url": "https://raw.githubusercontent.com/madjin/vrm-samples/master/vroid/stable/AvatarSample_B.vrm",
+          "dest": "vrm/AvatarSample_B.vrm",
+          "sha256": "4a271bd3b5a3d19e054fd113ee154635b72e7141f4a8ccbcdba3c7f9cea6ee8d",
+          "license": "VRoid, bebas dipakai dan diubah, hak cipta tetap pada pixiv"
+        },
+        {
+          "url": "https://github.com/yuna0x0/AliceChan/releases/download/v1.0.4/Alice.Chan.Uniform.ver.1.0.2.vrm",
+          "dest": "vrm/AliceChan.vrm",
+          "sha256": "f04f0585aa73d47843ffe1a3042e776d679e345a3d7301c349f4d81e641b19bd",
+          "license": "CC-BY-SA-4.0"
+        },
+        {
+          "url": "https://raw.githubusercontent.com/vrm-c/UniVRM/HEAD/Tests/Models/Alicia_vrm-0.51/AliciaSolid_vrm-0.51.vrm",
+          "dest": "vrm/Alicia.vrm",
+          "sha256": "237bb02efadf8c13a114af91dd8e860173081457dee87017e51011c448d05dc2",
+          "license": "Ketentuan Alicia Solid, © DWANGO Co., Ltd."
+        },
+        {
+          "url": "https://opengameart.org/sites/default/files/avatarsample_d_0.zip",
+          "dest": "vrm/Hana.vrm",
+          "sha256": "311a383b0b63b55102c82efa5ab2afec0dfcccc1cc6fa2db10fd5583981b3167",
+          "license": "Ketentuan contoh karakter VRoid (pixiv)",
+          "take": "AvatarSample_D.vrm"
+        },
+        {
+          "url": "https://opengameart.org/sites/default/files/avatarsample_d_darkness.zip",
+          "dest": "vrm/Luna.vrm",
+          "sha256": "330ab409443e5144daba925fd9ac1e18b3b7c1fa4762ba6e8fa122a376027fa1",
+          "license": "CC0-1.0, ubahan dari AvatarSample_D",
+          "take": "AvatarSample_D_Darkness.vrm"
+        },
+        {
+          "url": "https://github.com/arkavo-org/VRMMetalKit/raw/HEAD/AvatarSample_M_1.0.vrm",
+          "dest": "vrm/Mei.vrm",
+          "sha256": "82d6778c966efd2154c43d3e904fc73a6ca1b2b3138cff7f1f4bf63bf33ab752",
+          "license": "Ketentuan contoh karakter VRoid (pixiv)"
+        },
+        {
+          "url": "https://media.githubusercontent.com/media/raymond-van/animama/HEAD/tests/fixtures/vrm/AvatarSample_Y_0.vrm",
+          "dest": "vrm/Yuna.vrm",
+          "sha256": "0b37c351c9414f7d0359ba1daa9a1e2ced1a6acd9ed19990002655ac7d7c16e7",
+          "license": "CC-BY, pixiv VRoid Project"
+        },
+        {
+          "url": "https://raw.githubusercontent.com/madjin/vrm-samples/HEAD/vroid/beta/Vita.vrm",
+          "dest": "vrm/Vita.vrm",
+          "sha256": "f2bf78f28a24e2f75f5ca0b6c3b646654c394e4b03592dfaa0d0633ef0972b4d",
+          "license": "CC0-1.0"
+        },
+        {
+          "url": "https://raw.githubusercontent.com/kazakago/cc-mascot/HEAD/public/models/aone.vrm",
+          "dest": "vrm/Aone.vrm",
+          "sha256": "338f55d44a48e96ee0fd34c2bcda854a36c16ee7275051ac9c1d5afd3087b294",
+          "license": "VRM 1.0, bebas dipakai dan dibagikan (kazakago)"
+        },
+        {
+          "url": "https://raw.githubusercontent.com/shinshin86/aituber-onair/HEAD/packages/core/examples/react-vrm-app/public/avatar/miko.vrm",
+          "dest": "vrm/Miko.vrm",
+          "sha256": "edb23daadda11f94002c7fa1be9fef8859e6cab6c63618ed76d74995695b6c47",
+          "license": "Boleh dipakai siapa saja, tidak boleh dibagikan ulang (AITuber OnAir)"
+        },
+        {
+          "url": "https://raw.githubusercontent.com/rlaope/oh-my-hermes/HEAD/apps/omher/public/her/nous.vrm",
+          "dest": "vrm/Nous.vrm",
+          "sha256": "0d2f161f73519a9df86a82d321af79567b7e916ac5b53297d88b5c304fd0ee5d",
+          "license": "Bebas dipakai dan dibagikan (VRoid Project)"
+        },
+        {
+          "url": "https://raw.githubusercontent.com/CGIC-AI/nous-girl-vrm/HEAD/nous-girl.vrm",
+          "dest": "vrm/Nous_Girl.vrm",
+          "sha256": "34c72ebaf068f3d692c29e5b1878b42e0039f63a2b0679aab18bb365b4abc275",
+          "license": "CGIC, nonkomersial"
+        },
+        {
+          "url": "https://raw.githubusercontent.com/norio/vrm-game-starter/HEAD/src/assets/sample2.vrm",
+          "dest": "vrm/Akari.vrm",
+          "sha256": "42e4779413a066e290a6e854c39fde5fdabcdd9ec2533782464651f4cfdf3c7c",
+          "license": "VRM 1.0, bebas dipakai dan dibagikan (norio)"
+        },
+        {
+          "url": "https://raw.githubusercontent.com/Project-N-E-K-O/N.E.K.O/HEAD/static/vrm/sister1.0.vrm",
+          "dest": "vrm/Nozomi.vrm",
+          "sha256": "f449e8524de2a0e11c35bce131031bf419c2c81834f0b24e770710bc9154d6bc",
+          "license": "VRM 1.0, bebas dipakai dan dibagikan (八黑山)"
+        },
+        {
+          "url": "https://raw.githubusercontent.com/xianfei/SysMocap/HEAD/models/three-vrm-girl.vrm",
+          "dest": "vrm/Sora.vrm",
+          "sha256": "e6e179dea8bafc712900b5012628166a64e982d45566fb705d2ec52f579279b9",
+          "license": "Bebas dipakai dan dibagikan (pixiv Inc.)"
+        },
+        {
+          "url": "https://raw.githubusercontent.com/pixiv/three-vrm/HEAD/packages/three-vrm/examples/models/VRM1_Constraint_Twist_Sample.vrm",
+          "dest": "vrm/Rin.vrm",
+          "sha256": "12c2b97e95e700783a6a550dc0eee2d7880aeedccef9ae67bc4c5a2f0f2631a2",
+          "license": "VRM 1.0, bebas dipakai dan dibagikan (pixiv Inc.)"
+        },
+        {
+          "url": "https://raw.githubusercontent.com/hecomi/uLipSync/HEAD/Assets/uLipSync/Samples/04.%20VRM/VRM/0.X/uLipSync-VRM0.vrm",
+          "dest": "vrm/Midori.vrm",
+          "sha256": "94a0f555945fe9da00acd2172bf2fa7002fa4f50dc593abfb20efe4c154b66ac",
+          "license": "CC-BY, hecomi"
+        },
+        {
+          "url": "https://raw.githubusercontent.com/hinzka/52blendshapes-for-VRoid-face/HEAD/VRoid_V110_Female_v1.1.3.vrm",
+          "dest": "vrm/Yuki.vrm",
+          "sha256": "36d6d242999d580bd0d3bcd8656bb2d4d5d4839f187d8198226bda905e1d9114",
+          "license": "Boleh dipakai siapa saja, tidak boleh dibagikan ulang (hinzka)"
+        }
+      ]
+    },
+    "suara": {
+      "judul": "Suara utama VIRA: Libra-TTS (Apache-2.0, jalan di CPU, 1,8 GB saat diunduh lalu diringkas menjadi 0,9 GB)",
+      "done": "libra/talker.onnx",
+      "after": "libra",
+      "hf": {
+        "repo": "Ekam/Libra-TTS",
+        "revision": "a29b9e64155bffd08966f180502ca412cb358c92",
+        "dest": "libra/asli",
+        "include": [
+          "config.json",
+          "tokenizer.json",
+          "onnx/"
+        ]
+      }
+    },
+    "tts": {
+      "judul": "Suara cadangan yang ringan: Supertonic 3 (OpenRAIL-M, jalan di CPU)",
+      "hf": {
+        "repo": "Supertone/supertonic-3",
+        "dest": "supertonic-3",
+        "include": [
+          "onnx/",
+          "voice_styles/",
+          "LICENSE",
+          "config.json"
+        ]
+      }
+    },
+    "stt": {
+      "judul": "Pendengaran VIRA: Whisper large-v3-turbo (MIT)",
+      "hf": {
+        "repo": "deepdml/faster-whisper-large-v3-turbo-ct2",
+        "dest": "whisper-large-v3-turbo",
+        "include": [
+          ""
+        ]
+      }
+    },
+    "gambar": {
+      "judul": "Pembuat gambar: FLUX.2 klein 4B Q4 (Apache-2.0)",
+      "files": [
+        {
+          "url": "https://github.com/leejet/stable-diffusion.cpp/releases/download/master-1288-addada6/sd-master-addada6-bin-win-vulkan-x64.zip",
+          "dest": "../.cache/dl/sd-vulkan.zip",
+          "sha256": "0dcd9653125f842912ee925caa1b2f483f1494934fcc5aff9709dcedc55032a0",
+          "unzip": "bin/sdcpp",
+          "license": "MIT"
+        },
+        {
+          "url": "https://huggingface.co/leejet/FLUX.2-klein-4B-GGUF/resolve/main/flux-2-klein-4b-Q4_0.gguf",
+          "dest": "image/flux-2-klein-4b-Q4_0.gguf",
+          "license": "Apache-2.0"
+        },
+        {
+          "url": "https://huggingface.co/unsloth/Qwen3-4B-GGUF/resolve/main/Qwen3-4B-Q4_K_M.gguf",
+          "dest": "image/Qwen3-4B-Q4_K_M.gguf",
+          "license": "Apache-2.0"
+        },
+        {
+          "url": "https://huggingface.co/black-forest-labs/FLUX.2-klein-4B/resolve/main/vae/diffusion_pytorch_model.safetensors",
+          "dest": "image/flux2-vae.safetensors",
+          "license": "Apache-2.0"
+        }
+      ]
+    }
+  }
+}
