@@ -10,7 +10,9 @@ import threading
 import time
 import wave
 import zlib
+from collections import deque
 from collections.abc import AsyncIterator
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Protocol
@@ -70,11 +72,12 @@ class Libra:
     """Libra-TTS (Apache-2.0). Suara paling hidup: punya nada perasaan dan bisa tertawa. Berjalan di CPU, sepenuhnya offline."""
 
     name, label, online, default = "libra", "Libra (natural)", False, "mayla"
+    piece = 0.64  # detik suara per potongan
 
     def __init__(self, folder: Path | None = None):
         self.folder = folder or paths.MODELS / "libra"
         self._run = None
-        self._lock = threading.Lock()
+        self._desk = ThreadPoolExecutor(1)  # satu kalimat sekali jalan, urut sesuai permintaannya
 
     def installed(self) -> bool:
         return (self.folder / "talker.onnx").exists()
@@ -97,15 +100,14 @@ class Libra:
 
         def work() -> None:
             try:
-                with self._lock:
-                    if not stop.is_set():
-                        for wav in self._load().stream(with_sounds(text), voice, lang, style, zlib.crc32(text.encode()) & 0x7FFFFFFF, stop.is_set):
-                            loop.call_soon_threadsafe(pieces.put_nowait, wav)
+                if not stop.is_set():
+                    for wav in self._load().stream(with_sounds(text), voice, lang, style, zlib.crc32(text.encode()) & 0x7FFFFFFF, stop.is_set):
+                        loop.call_soon_threadsafe(pieces.put_nowait, wav)
                 loop.call_soon_threadsafe(pieces.put_nowait, None)
             except Exception as e:
                 loop.call_soon_threadsafe(pieces.put_nowait, e)
 
-        loop.run_in_executor(None, work)
+        loop.run_in_executor(self._desk, work)
         try:
             while (item := await pieces.get()) is not None:
                 if isinstance(item, Exception):
@@ -125,7 +127,20 @@ class Mimic:
 
     def __init__(self, libra: Libra, changer: Changer | None = None, shelf: Shelf | None = None):
         self.libra, self.changer, self.shelf = libra, changer or Changer(paths.MODELS / "tiru"), shelf or Shelf()
-        self.lag = 0.8  # detik ancang-ancang supaya kalimatnya tidak terputus, menyesuaikan diri dengan laptopnya
+        self._lags = deque([0.8], maxlen=12)
+        self._door = asyncio.Lock()
+
+    @property
+    def lag(self) -> float:
+        """Detik ancang-ancang yang terbukti perlu di laptop ini, dari dua belas kalimat terakhir."""
+        return max(self._lags)
+
+    @staticmethod
+    def _length(text: str) -> float:
+        return max(1.0, len(text) / 70)  # terlambatnya menumpuk sepanjang kalimat
+
+    def lead(self, text: str) -> float:
+        return min(2.5, self.lag * self._length(text))
 
     def installed(self) -> bool:
         return self.libra.installed() and self.changer.installed() and bool(self.shelf.all())
@@ -135,7 +150,8 @@ class Mimic:
 
     async def stream(self, text, voice, speed, lang, mood="netral", quick=False):
         try:
-            v = await asyncio.to_thread(self.shelf.load, voice)
+            async with self._door:  # kalimat yang diminta lebih dulu juga diucapkan Libra lebih dulu
+                v = await asyncio.to_thread(self.shelf.load, voice)
         except Exception as e:
             raise TTSError("Suara ini tidak bisa dibaca") from e
         said, held, least = self.libra.stream(text, v["base"], speed, lang, mood, quick), [], 1.2 if quick else 2.0
@@ -148,7 +164,7 @@ class Mimic:
             except Exception as e:
                 raise TTSError("Pengubah suara sedang bermasalah") from e
 
-        start, played, late, head = 0.0, 0.0, 0.0, self.lag if quick else 0.0
+        start, played, late, head = 0.0, 0.0, 0.0, self.lead(text) if quick else 0.0
 
         def timed(wav: np.ndarray) -> tuple[np.ndarray, int]:
             nonlocal start, played, late
@@ -170,8 +186,7 @@ class Mimic:
                     least = min(2.6, least * GROW)
             if held:
                 yield timed(await change())
-            if quick:
-                self.lag = round(min(2.0, max(late + 0.1, self.lag * 0.9)), 2)
+            self._lags.append(round(min(2.0, (late + 0.1) / self._length(text)), 2))
         finally:
             await said.aclose()
 
@@ -185,7 +200,7 @@ class Supertonic:
         self.folder, self.steps = folder or paths.MODELS / "supertonic-3", steps
         self._tts = None
         self._styles: dict[str, object] = {}
-        self._lock = threading.Lock()
+        self._desk = ThreadPoolExecutor(1)
 
     def installed(self) -> bool:
         return (self.folder / "onnx" / "vector_estimator.onnx").exists()
@@ -202,15 +217,14 @@ class Supertonic:
         return self._tts
 
     def _run(self, text: str, voice: str, speed: float, lang: str, steps: int) -> tuple[np.ndarray, int]:
-        with self._lock:
-            tts = self._load()
-            if voice not in self._styles:
-                self._styles[voice] = tts.get_voice_style(voice)
-            wav, _ = tts.synthesize(text, voice_style=self._styles[voice], lang=lang, speed=speed, total_steps=steps)
-            return np.asarray(wav, np.float32).reshape(-1), int(tts.sample_rate)
+        tts = self._load()
+        if voice not in self._styles:
+            self._styles[voice] = tts.get_voice_style(voice)
+        wav, _ = tts.synthesize(text, voice_style=self._styles[voice], lang=lang, speed=speed, total_steps=steps)
+        return np.asarray(wav, np.float32).reshape(-1), int(tts.sample_rate)
 
     async def stream(self, text, voice, speed, lang, mood="netral", quick=False):
-        wav, sr = await asyncio.to_thread(self._run, text, voice, speed, lang, 5 if quick else self.steps)
+        wav, sr = await asyncio.get_running_loop().run_in_executor(self._desk, self._run, text, voice, speed, lang, 5 if quick else self.steps)
         yield level(trim(wav, sr)), sr
 
 
@@ -285,16 +299,20 @@ def guess_lang(text: str) -> str:
     return "en" if len(_EN.findall(text)) >= 2 and len(_EN.findall(text)) > len(_ID.findall(text)) * 2 else "id"
 
 
-def cushion(text: str, pace: float) -> float:
-    """Detik suara yang ditabung sebelum mulai bicara. Nol kalau mesinnya cukup cepat.
+def cushion(text: str, pace: float, piece: float = 0.0, most: float = 2.5) -> float:
+    """Detik suara yang ditabung sebelum mulai bicara, supaya kalimatnya tidak terputus di tengah.
 
-    pace adalah detik suara yang dihasilkan tiap detik. Di bawah 1,15 pemutarnya bisa kehabisan suara di tengah kalimat."""
-    return 0.0 if pace >= 1.15 else min(2.5, len(text) / 13 * (1.15 / max(pace, 0.3) - 1))
+    pace adalah detik suara yang dihasilkan tiap detik. Tabungannya cukup untuk menunggu potongan berikutnya (piece),
+    ditambah kekurangan sepanjang kalimat kalau mesinnya tidak lebih cepat daripada pemutarnya."""
+    pace = max(pace, 0.3)
+    return min(most, piece / pace + len(text) / 13 * max(0.0, 1.05 / pace - 1))
 
 
 class Speaker:
     def __init__(self) -> None:
-        self.pace: dict[str, float] = {}
+        # Kecepatan enam kalimat terakhir. Yang dipakai yang paling lambat: kalimat penutup selalu cepat karena model AI-nya
+        # sudah selesai menulis, padahal kalimat pertama jawaban berikutnya harus berbagi prosesor lagi.
+        self.pace: dict[str, deque[float]] = {}
         libra = Libra()
         self.engines: dict[str, Engine] = {e.name: e for e in (libra, Mimic(libra), Supertonic(), Edge())}
 
@@ -321,7 +339,11 @@ class Speaker:
             ids = [v.id for v in e.voices()]
             v = voice if voice in ids else e.default if e.default in ids else next(iter(ids), "")
             pieces = e.stream(clean, v, speed, guess_lang(clean), mood, quick)
-            need, saved, start, ahead = cushion(clean, self.pace.get(e.name, 2.0)) if e.name != "tiru" or not quick else 0.0, [], 0.0, 0.0
+            past = self.pace.setdefault(e.name, deque(maxlen=6))
+            # Suara tiruan mengatur ancang-ancangnya sendiri. Potongannya panjang, jadi menabung satu potongan lagi malah membuat jeda.
+            # Kalimat pembuka dibatasi lebih ketat, supaya kamu tidak menunggu terlalu lama.
+            need = 0.0 if e.name == "tiru" else cushion(clean, min(past, default=2.0), getattr(e, "piece", 0.0), 1.2 if quick else 2.5)
+            saved, start, ahead, rate = [], 0.0, 0.0, 0.0
             try:
                 async for wav, sr in pieces:
                     if not len(wav):
@@ -333,7 +355,7 @@ class Speaker:
                     if start:
                         ahead += piece[1]
                         if now - start > 0.8:
-                            self.pace[e.name] = round(ahead / (now - start), 2)
+                            rate = ahead / (now - start)
                     start = start or now
                     if saved is not None:
                         saved.append(piece)
@@ -344,6 +366,8 @@ class Speaker:
                         total += p[1]
                         yield p
                     saved = None
+                if rate:
+                    past.append(round(rate, 2))
                 for p in saved or []:
                     first = first or time.perf_counter() - t
                     total += p[1]
@@ -359,9 +383,20 @@ class Speaker:
             raise TTSError("Mesin suara sedang bermasalah")
         log.info("Suara %s: %.1f dtk audio, terdengar setelah %.2f dtk, selesai %.2f dtk", e.name, total, first, time.perf_counter() - t)
 
+    def pause(self, engine: str, text: str, left: float) -> tuple[bytes, float] | None:
+        """Hening sebelum kalimat, karena berhenti sebentar di antara kalimat lebih wajar daripada terputus di tengahnya.
+
+        left: detik suara yang masih menunggu diputar. Hanya suara tiruan yang butuh, karena potongannya panjang dan lama dibuat."""
+        e = self.engines.get(engine)
+        need = min(1.2, e.lead(text)) - left if isinstance(e, Mimic) else 0.0  # lebih lama dari itu terasa seperti macet
+        return (to_wav(np.zeros(round(need * MIMIC_RATE), np.float32), MIMIC_RATE), need) if need > 0.05 else None
+
     async def warm(self, engine: str, voice: str) -> None:
-        async for _ in self.stream("Halo.", engine, voice, 1.0, False):
+        # Cukup panjang untuk mengukur kecepatan laptopnya, supaya kalimat pertama pun tidak terputus.
+        async for _ in self.stream("Halo, aku sudah siap menemani kamu hari ini.", engine, voice, 1.0, False):
             pass
+        if past := self.pace.get(engine):
+            past[-1] *= 0.75  # saat menjawab nanti, prosesornya dibagi dengan model AI
 
     def describe(self) -> list[dict]:
         return [{"id": e.name, "label": e.label, "online": e.online, "installed": e.installed(),

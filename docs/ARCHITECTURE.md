@@ -25,7 +25,7 @@ Suara mikrofon dikirim sebagai PCM 16 kHz. Suara VIRA dikirim balik sebagai poto
 2. `intent.py` menebak alat yang mungkin dibutuhkan. Hasilnya cuma petunjuk untuk model.
 3. `brain.py` mengirim persona, memori, dan riwayat ke model. Kalau model berjanji bertindak tanpa memanggil alat, kalimatnya ditahan dan model diminta memanggil alatnya atau menjawab jujur.
 4. `tools/base.py` memeriksa argumen, internet, dan risiko, meminta izin kalau perlu, lalu menjalankan alat.
-5. `textnorm.py` membuang emoji dan mengubahnya menjadi ekspresi wajah, memotong kalimat, dan mengeja angka. `tts.py` mengucapkannya.
+5. `textnorm.py` membuang emoji dan mengubahnya menjadi ekspresi wajah, memotong kalimat, dan mengeja angka. `tts.py` mengucapkannya. Kalimat berikutnya sudah mulai dibuat selagi kalimat ini diselesaikan, paling banyak dua sekaligus.
 
 `models.py` membaca kemampuan laptop, menyarankan model, mengunduhnya lewat Ollama, dan mencobanya. `llm.py` menangani perbedaan tiap model, seperti yang tidak bisa memakai alat atau yang menuliskan panggilan alatnya sebagai teks.
 

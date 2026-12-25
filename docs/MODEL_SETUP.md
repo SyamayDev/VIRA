@@ -137,7 +137,7 @@ Diukur dengan suara buatan sendiri. Kemiripan dinilai dua penilai suara yang ber
 | Bermusik pelan, sesudah dipisahkan | 0,64 dan 0,57 | |
 | Bermusik keras, sesudah dipisahkan | 0,63 dan 0,54 | |
 
-Suara pertama terdengar 1 sampai 3 detik lebih lambat daripada suara bawaan. Dengan emulator Android terbuka, suaranya baru mulai 5 sampai 7 detik setelah kamu bertanya, tetapi tidak terputus. Setiap kali bicara, yang dibaca ulang hanya 3 detik dari contohnya: sepertiga lebih cepat daripada 7 detik, dan kemiripannya hampir sama (0,87 dibanding 0,88 pada empat suara). Logat dan gaya bicara khas dari contohnya tidak ikut ditiru, hanya warna suaranya. Rekaman aslinya tidak disimpan.
+Suara pertama terdengar 1 sampai 3 detik lebih lambat daripada suara bawaan. Kalimat berikutnya disiapkan selagi kalimat sebelumnya diucapkan: pada empat kalimat uji, hening antar kalimatnya turun dari sekitar 3 detik menjadi nol. Dengan emulator Android terbuka dan model AI ikut bekerja, suaranya baru mulai sekitar 6 detik setelah kamu bertanya, dan masih ada hening 1 sampai 3 detik di antara beberapa kalimat, tetapi tidak di tengah kalimat. Setiap kali bicara, yang dibaca ulang hanya 3 detik dari contohnya: sepertiga lebih cepat daripada 7 detik, dan kemiripannya hampir sama (0,87 dibanding 0,88 pada empat suara). Logat dan gaya bicara khas dari contohnya tidak ikut ditiru, hanya warna suaranya. Rekaman aslinya tidak disimpan.
 
 ## Pendengaran
 

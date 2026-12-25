@@ -235,28 +235,65 @@ class Core:
         return answer
 
     async def _speak(self, lines: Lines, turn_id: str, enabled: bool, t0: float, first: dict[str, float]) -> None:
-        """Membacakan kalimat satu per satu. Satu kalimat bisa datang dalam beberapa potongan suara yang disambung pemutarnya."""
-        seq = 0
-        while (item := await lines.get()) is not None:
+        """Membacakan kalimat satu per satu. Satu kalimat bisa datang dalam beberapa potongan suara yang disambung pemutarnya.
+
+        Kalimat berikutnya sudah mulai dibuat selagi kalimat ini diselesaikan. Tanpa itu, suara dari rekaman punya jeda panjang antar kalimat."""
+        ready, room, jobs, seq, end = asyncio.Queue(), asyncio.Semaphore(2), [], 0, 0.0
+
+        def quiet() -> bool:  # bisa saja baru dibisukan di tengah jawaban
+            return not enabled or self.store.value.speech.muted
+
+        async def make(line: str, mood: str, quick: bool, out: asyncio.Queue) -> None:
             s = self.store.value.speech
-            if not enabled or s.muted:  # bisa saja baru dibisukan di tengah jawaban
-                continue
-            line, mood = item
-            text = line
             try:
-                async for wav, seconds in self.speaker.stream(line, s.engine, s.voice, s.speed, self.net.online, mood, quick=seq == 0, sweet=s.sweetness):
-                    first.setdefault("suara_pertama", time.perf_counter() - t0)
+                async for piece in self.speaker.stream(line, s.engine, s.voice, s.speed, self.net.online, mood, quick=quick, sweet=s.sweetness):
+                    out.put_nowait(piece)
+                out.put_nowait(None)
+            except Exception as e:
+                out.put_nowait(e)
+
+        async def prepare() -> None:
+            while (item := await lines.get()) is not None:
+                await room.acquire()
+                if quiet():
+                    room.release()
+                    continue
+                out: asyncio.Queue = asyncio.Queue()
+                jobs.append(asyncio.create_task(make(*item, not jobs, out)))
+                ready.put_nowait((item[0], out, jobs[-1]))
+            ready.put_nowait(None)
+
+        feeder = asyncio.create_task(prepare())
+        try:
+            while (item := await ready.get()) is not None:
+                line, out, job = item
+                text = line
+                while not quiet() and (piece := await out.get()) is not None:
+                    if isinstance(piece, TTSError):
+                        self.emit("notice", level="warn", text=f"{piece}. Jawabannya aku tulis saja ya.")
+                        enabled = False
+                        break
+                    if isinstance(piece, Exception):
+                        log.error("Suara gagal: %s", type(piece).__name__)
+                        break
+                    now = time.perf_counter()
+                    first.setdefault("suara_pertama", now - t0)
                     self._playing = True
+                    self.sm.to(State.SPEAKING)
+                    parts = [(text, *piece)]
                     if text:
                         self._saying = (self._saying + " " + line)[-600:]
-                    self.sm.to(State.SPEAKING)
-                    self.emit("speech", id=turn_id, seq=seq, text=text, seconds=round(seconds, 2), wav=base64.b64encode(wav).decode())
-                    seq, text = seq + 1, ""
-            except TTSError as e:
-                self.emit("notice", level="warn", text=f"{e}. Jawabannya aku tulis saja ya.")
-                enabled = False
-            except Exception as e:
-                log.error("Suara gagal: %s", type(e).__name__)
+                        if seq and not job.done() and (hush := self.speaker.pause(self.store.value.speech.engine, line, max(0.0, end - now))):
+                            parts.insert(0, ("", *hush))
+                    for said, wav, seconds in parts:
+                        self.emit("speech", id=turn_id, seq=seq, text=said, seconds=round(seconds, 2), wav=base64.b64encode(wav).decode())
+                        seq, end = seq + 1, max(end, now) + seconds
+                    text = ""
+                job.cancel()
+                room.release()
+        finally:
+            for j in (feeder, *jobs):
+                j.cancel()
 
     def playback_finished(self) -> None:
         self._playing = False
