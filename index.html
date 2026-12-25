@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<title>VIRA untuk Windows 11</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="description" content="VIRA, teman sekaligus asisten berwujud karakter anime 3D yang tinggal di desktop Windows 11. Gratis diunduh.">
+<meta property="og:title" content="VIRA, Virtual Intelligent Room Assistant">
+<meta property="og:description" content="Karakter anime 3D yang bisa diajak ngobrol dan membantu di laptopmu. Gratis untuk Windows 11.">
+<meta property="og:image" content="https://syamaydev.github.io/VIRA/poster.jpg">
+<link rel="icon" href="logo.webp">
+<style>
+@font-face{font-family:Anton;src:url(Anton-Regular.woff2) format("woff2");font-display:swap}
+@font-face{font-family:Bulat;src:url(MPLUSRounded1c-ExtraBold.woff2) format("woff2");font-display:swap}
+:root{color-scheme:light;--malam:#160f3f;--langit:#0b3fd6;--muda:#d8f0ff;--jambon:#ff4fa3}
+*{box-sizing:border-box;min-width:0}
+html{scroll-behavior:smooth}
+body{margin:0;background:#fff;color:var(--malam);font:17px/1.6 "Segoe UI",system-ui,sans-serif;overflow-x:clip}
+img,video{max-width:100%;display:block}
+a{color:inherit}
+h2{font:400 clamp(32px,5vw,52px)/1.08 Anton,Impact,sans-serif;margin:0 0 20px;text-wrap:balance}
+b,strong,.tombol{font-family:Bulat,"Segoe UI",sans-serif;font-weight:800}
+.pita{padding:clamp(40px,6vw,84px) max(5vw,16px)}
+.isi{max-width:1120px;margin:auto}
+header{background:#1d6fe8 url(langit.webp) center top/cover;text-align:center;padding-top:clamp(20px,3vw,40px)}
+header img{width:min(300px,56vw);height:auto;margin:0 auto 12px}
+header p{color:#fff;font:800 clamp(18px,2.3vw,25px)/1.4 Bulat,"Segoe UI",sans-serif;max-width:34em;margin:0 auto 24px;text-shadow:0 2px 14px rgba(10,20,90,.75);text-wrap:balance}
+video{width:100%;aspect-ratio:16/9;background:var(--malam);border:5px solid #fff;border-radius:18px;box-shadow:0 22px 60px rgba(10,10,70,.45)}
+.tombol{display:inline-block;margin-top:28px;padding:16px 34px;border-radius:14px;background:var(--jambon);color:var(--malam);font-size:22px;text-decoration:none;box-shadow:0 6px 0 var(--malam);transition:transform .12s,box-shadow .12s}
+.tombol:hover{transform:translateY(2px);box-shadow:0 4px 0 var(--malam)}
+.tombol:active{transform:translateY(6px);box-shadow:none}
+:focus-visible{outline:4px solid var(--malam);outline-offset:3px}
+header small{display:block;width:fit-content;margin:20px auto 0;padding:5px 16px;border-radius:9px;background:var(--malam);color:#fff;font-size:15px}
+.bisa{background:var(--malam);color:#fff}
+.bisa ul{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(300px,100%),1fr));gap:26px 48px}
+.bisa b{display:block;font-size:21px;color:#7fe6ff}
+ol{margin:0;padding-left:1.3em;max-width:44em}
+ol li{margin-bottom:12px;padding-left:6px}
+li::marker{font-family:Anton,Impact,sans-serif;color:var(--jambon)}
+code{font:600 .95em Consolas,monospace;background:var(--muda);padding:2px 7px;border-radius:6px;overflow-wrap:anywhere}
+.butuh{background:var(--muda)}
+dl{display:grid;grid-template-columns:minmax(0,10em) minmax(0,1fr);gap:10px 24px;margin:0;max-width:46em}
+dt{font:800 17px/1.6 Bulat,"Segoe UI",sans-serif}dd{margin:0}
+footer{background:var(--langit);color:#fff;font-size:15px}
+footer p{margin:0 0 8px;max-width:62em}footer b{font-size:19px}
+@media(max-width:560px){dl{grid-template-columns:1fr;gap:2px}dd{margin-bottom:12px}video{border-width:3px;border-radius:12px}}
+@media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}.tombol{transition:none}}
+</style>
+</head>
+<body>
+<header class="pita"><div class="isi">
+<h1 style="margin:0"><img src="logo.webp" width="1000" height="504" alt="VIRA, Virtual Intelligent Room Assistant"></h1>
+<p>Teman sekaligus asisten berwujud karakter anime 3D yang tinggal di laptopmu.</p>
+<video controls playsinline preload="none" poster="poster.jpg" src="VIRA-perkenalan.mp4"></video>
+<a class="tombol" href="https://github.com/SyamayDev/VIRA/archive/refs/heads/main.zip">Unduh VIRA (zip)</a>
+<small>Gratis, untuk Windows 11. Baca dulu cara memasangnya di bawah.</small>
+</div></header>
+<section class="pita bisa"><div class="isi">
+<h2>Yang bisa dilakukan VIRA</h2>
+<ul>
+<li><b>Ngobrol langsung</b>Bicara saja dalam bahasa Indonesia, VIRA menjawab dengan suara dan ekspresi.</li>
+<li><b>Mengendalikan komputer</b>Buka aplikasi dan situs, cari file, buat dokumen, sampai membuat gambar.</li>
+<li><b>Jalan tanpa internet</b>Otak, telinga, dan suaranya ada di laptopmu sendiri.</li>
+<li><b>Selalu minta izin</b>Menghapus, menimpa, dan menjalankan perintah menunggu persetujuanmu.</li>
+<li><b>Menjaga rahasia</b>Percakapan tetap di laptopmu. Mikrofon mati sampai kamu menekannya.</li>
+<li><b>23 karakter</b>Pilih yang paling cocok jadi temanmu, lalu pilih juga suaranya.</li>
+</ul></div></section>
+<section class="pita" id="pasang"><div class="isi">
+<h2>Cara memasang</h2>
+<ol>
+<li><a href="https://github.com/SyamayDev/VIRA/archive/refs/heads/main.zip">Unduh zip-nya</a>, klik kanan, lalu pilih <b>Extract All</b>. Taruh di tempat yang pendek, misalnya <code>C:\VIRA</code>, bukan di OneDrive.</li>
+<li>Buka foldernya, lalu klik dua kali <code>Pasang VIRA.bat</code>.</li>
+<li>Baca daftar yang akan diunduh, ketik <code>Y</code>, lalu tunggu sampai muncul tulisan Selesai. Kalau internet terputus, jalankan lagi dan unduhannya dilanjutkan.</li>
+<li>Buka VIRA lewat pintasan di desktop, lalu tekan <code>Ctrl + Alt + V</code> untuk bicara.</li>
+</ol>
+<p style="max-width:46em">Windows mungkin menampilkan peringatan biru, karena berkasnya belum memakai sertifikat berbayar. Kalau kamu percaya dan mengunduhnya dari sini, klik More info, lalu Run anyway. Panduan lengkapnya ada di <a href="https://github.com/SyamayDev/VIRA#readme">halaman GitHub VIRA</a>.</p>
+</div></section>
+<section class="pita butuh"><div class="isi">
+<h2>Laptop yang dibutuhkan</h2>
+<dl>
+<dt>Windows</dt><dd>Windows 11, 64-bit</dd>
+<dt>RAM</dt><dd>16 GB, disarankan 32 GB</dd>
+<dt>Kartu grafis</dt><dd>Sebaiknya NVIDIA dengan VRAM 8 GB ke atas. Tanpa itu tetap jalan, tetapi jawabannya lambat.</dd>
+<dt>Ruang kosong</dt><dd>12 GB, disarankan 25 GB</dd>
+<dt>Unduhan</dt><dd>Sekitar 8 sampai 18 GB, hanya sekali saat memasang</dd>
+</dl></div></section>
+<footer class="pita"><div class="isi">
+<p><b>Dibuat oleh Syahril Maimubdy</b></p>
+<p>Musik video: "Shining Star" oleh Maou Damashii. Karakter VIRA: Aone oleh kazakago. Karakter lain: VRoid Project (pixiv), Midori oleh hecomi, dan kreator VRM lainnya. Huruf: Anton dan M PLUS Rounded 1c, lisensi SIL Open Font.</p>
+</div></footer>
+</body>
+</html>
