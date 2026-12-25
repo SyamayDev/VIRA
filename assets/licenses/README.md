@@ -24,9 +24,11 @@ Model tidak ikut disimpan di Git. Semuanya diunduh dari sumber di bawah oleh `sc
 | Yuki | [hinzka/52blendshapes-for-VRoid-face](https://github.com/hinzka/52blendshapes-for-VRoid-face), dibuat hinzka | izin di berkasnya | boleh dipakai siapa saja, **berkasnya tidak boleh dibagikan ulang** |
 | Alicia | Alicia Solid, © DWANGO Co., Ltd., lewat [vrm-c/UniVRM](https://github.com/vrm-c/UniVRM) | [aturan Alicia Solid](https://3d.nicovideo.jp/alicia/rule.html) | untuk pemakaian pribadi. Tidak untuk pernyataan politik atau agama, dan tidak boleh mengaku produk resmi |
 | Gemma 4 12B | [Ollama](https://ollama.com/library/gemma4), dibuat Google | Apache-2.0 | |
-| Qwen 3.5 9B dan 4B | [Ollama](https://ollama.com/library/qwen3.5), dibuat Alibaba | Apache-2.0 | |
+| Qwen 3.5 9B, 4B, dan 2B | [Ollama](https://ollama.com/library/qwen3.5), dibuat Alibaba | Apache-2.0 | |
 | Whisper large-v3-turbo | [deepdml/faster-whisper-large-v3-turbo-ct2](https://huggingface.co/deepdml/faster-whisper-large-v3-turbo-ct2), dibuat OpenAI | MIT | |
 | Libra-TTS | [Ekam/Libra-TTS](https://huggingface.co/Ekam/Libra-TTS), kode di [ekambrar100/Libra-TTS](https://github.com/ekambrar100/Libra-TTS) | Apache-2.0 | bebas dipakai dan diubah. Salinan lisensinya di `services/core/vira_core/libra/LICENSE`, bersama catatan perubahannya |
+| Chatterbox Turbo, peniru suara | [ResembleAI/chatterbox-turbo-ONNX](https://huggingface.co/ResembleAI/chatterbox-turbo-ONNX), dibuat Resemble AI | MIT | diunduh hanya kalau fitur suara dari rekaman dipakai |
+| HT-Demucs FT, pemisah suara dan musik | [StemSplitio/htdemucs-ft-vocals-onnx](https://huggingface.co/StemSplitio/htdemucs-ft-vocals-onnx), model asli dari Meta | MIT | sama seperti di atas |
 | Supertonic 3 | [Supertone/supertonic-3](https://huggingface.co/Supertone/supertonic-3) | OpenRAIL-M | boleh dipakai bebas, dengan larangan penggunaan yang merugikan. Baca `LICENSE` di folder modelnya |
 | FLUX.2 klein 4B | [leejet/FLUX.2-klein-4B-GGUF](https://huggingface.co/leejet/FLUX.2-klein-4B-GGUF), dibuat Black Forest Labs | Apache-2.0 | |
 | Qwen3 4B, pembaca teks untuk gambar | [unsloth/Qwen3-4B-GGUF](https://huggingface.co/unsloth/Qwen3-4B-GGUF) | Apache-2.0 | |

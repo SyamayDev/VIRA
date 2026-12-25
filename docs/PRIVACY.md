@@ -11,6 +11,8 @@
 | Ringkasan obrolan | SQLite di `data\` | Mati sampai dinyalakan |
 | Nama aplikasi dan judul jendela yang sedang dibuka | VIRA di laptop | Tidak. Hanya diingat selama VIRA menyala |
 | Kapan laptop mati, tidur, dan menyala | Dibaca dari catatan Windows | Tidak |
+| Rekaman contoh suara | Program pemisah dan peniru suara di laptop | Rekamannya tidak. Yang disimpan di `data\suara` hanya ciri suaranya dan satu contoh hasilnya |
+| Karakter yang kamu tambahkan | VIRA di laptop | Ya, salinannya di `data\karakter` |
 | Pengaturan dan posisi jendela | `data\` | Ya |
 
 Mikrofon mati sampai kamu menekan tombol bicara. Selama menyala, tandanya terlihat di dekat karakter. Kamera tidak dipakai.
@@ -29,6 +31,7 @@ Hanya terjadi saat online dan saat kamu memintanya:
 - **Menyiapkan pesan**: VIRA hanya membuka WhatsApp Web, Gmail, atau aplikasi email dengan isi yang sudah tertulis. Yang menekan kirim tetap kamu.
 - **Memutar YouTube atau membuka situs**: alamatnya dibuka di browser kamu.
 - **Membaca halaman web dan mengunduh**: situs yang dituju menerima permintaan dari laptopmu.
+- **Mengunduh model AI atau peniru suara**: hanya setelah kamu memilihnya, dari ollama.com dan huggingface.co. Isi obrolan dan rekamanmu tidak ikut dikirim.
 - **Memeriksa internet**: setiap 6 sampai 24 detik VIRA mencoba membuka sambungan ke 1.1.1.1 (cadangannya 8.8.8.8 dan server pemeriksa milik Windows), tanpa mengirim data apa pun.
 
 Mati sampai kamu menyalakannya sendiri di pengaturan:
@@ -40,6 +43,7 @@ Mati sampai kamu menyalakannya sendiri di pengaturan:
 
 - Memori: Pengaturan, bagian **Memori**. Bisa diubah, dihapus satu per satu, atau semuanya.
 - Obrolan: Pengaturan, bagian **Kendali dan privasi**, tombol **Bersihkan obrolan**.
+- Suara dan karakter tambahan: tombol tempat sampah di Pengaturan, bagian **Suara** dan **Karakter**.
 - Semuanya: keluar dari VIRA, lalu hapus folder `data`.
 
 Kata sandi, PIN, token, dan nomor kartu ditolak saat diminta diingat. Penyaringnya memakai pola kata, jadi tetap hindari menyebutkannya.

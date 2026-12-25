@@ -154,7 +154,7 @@ async def run_command(ctx: Ctx, command: str, folder: str = ""):
 
 @tool("wifi", "Memeriksa wifi, menyalakannya, atau membuka pengaturan wifi. Tidak bisa mematikan.",
       {"action": S("Aksi", enum=["status", "turn_on", "open_settings"])}, ["action"], label="Mengatur wifi",
-      risk=lambda ctx, a: Confirm("Nyalakan wifi?", "VIRA akan menyalakan radio wifi laptop.") if a["action"] == "turn_on" else None)
+      risk=lambda ctx, a: Confirm("Nyalakan wifi?", "Radio wifi laptop akan dinyalakan.") if a["action"] == "turn_on" else None)
 async def wifi(ctx: Ctx, action: str):
     import os
 

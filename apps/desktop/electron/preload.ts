@@ -1,4 +1,5 @@
-import { contextBridge, ipcRenderer } from "electron";
+import { contextBridge, ipcRenderer, webUtils } from "electron";
+import type { Character, Done, Opened } from "./characters";
 
 const on = (channel: string) => (cb: (value: any) => void) => {
   const fn = (_e: unknown, value: unknown) => cb(value);
@@ -14,8 +15,15 @@ const api = {
   onTab: on("tab"),
   side: () => ipcRenderer.invoke("side"),
   resetPlace: () => ipcRenderer.invoke("reset-place"),
-  models: () => ipcRenderer.invoke("models"),
-  portrait: (name: string) => ipcRenderer.invoke("portrait", name),
+  models: (): Promise<Character[]> => ipcRenderer.invoke("models"),
+  portrait: (id: string): Promise<string | null> => ipcRenderer.invoke("portrait", id),
+  pickCharacter: (): Promise<Opened | null> => ipcRenderer.invoke("character-pick"),
+  dropCharacter: (file: File): Promise<Opened> => ipcRenderer.invoke("character-open", webUtils.getPathForFile(file)),
+  cancelCharacter: () => ipcRenderer.invoke("character-cancel"),
+  addCharacter: (value: { token: string; name: string; photo: string }): Promise<Done> => ipcRenderer.invoke("character-add", value),
+  renameCharacter: (value: { id: string; name: string }): Promise<Done> => ipcRenderer.invoke("character-rename", value),
+  removeCharacter: (id: string): Promise<Done> => ipcRenderer.invoke("character-remove", id),
+  openSite: (name: "studio" | "hub" | "ollama" | "models") => ipcRenderer.invoke("open-site", name),
   savePortrait: (value: { model: string; photo: string }) => ipcRenderer.invoke("save-portrait", value),
   clickThrough: (value: boolean) => ipcRenderer.invoke("click-through", value),
   drag: (value: boolean) => ipcRenderer.invoke("drag", value),

@@ -1,7 +1,7 @@
 """Pengunduh model VIRA: bisa dilanjutkan, memeriksa ukuran dan SHA-256.
 
 Contoh:
-    python scripts/download_models.py              # semua grup
+    python scripts/download_models.py              # semua grup, kecuali yang pilihan
     python scripts/download_models.py karakter tts # grup tertentu
     python scripts/download_models.py --list
 Mengunduh hanya memakai pustaka bawaan Python. Suara Libra lalu diringkas dengan paket Python milik VIRA.
@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import shutil
 import subprocess
 import sys
@@ -20,7 +21,7 @@ import zipfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-MODELS = ROOT / "models"
+MODELS = Path(os.environ.get("VIRA_MODELS") or ROOT / "models")
 MANIFEST = ROOT / "assets" / "models.json"
 UA = {"User-Agent": "vira-model-downloader/1.0"}
 
@@ -136,7 +137,15 @@ def compact_libra() -> None:
     shutil.rmtree(src)
 
 
-AFTER = {"libra": compact_libra}
+def unpack_mimic() -> None:
+    """Pengubah suara dibuka dari bentuk ringkasnya. pisah.onnx dipindahkan paling akhir sebagai tanda semuanya lengkap."""
+    box = MODELS / "tiru"
+    subprocess.run([sys.executable, "-m", "vira_core.mimic.convert", str(box / "unduhan"), str(box)], cwd=ROOT / "services" / "core", check=True)
+    (box / "unduhan" / "pisah.onnx").replace(box / "pisah.onnx")
+    shutil.rmtree(box / "unduhan")
+
+
+AFTER = {"libra": compact_libra, "tiru": unpack_mimic}
 
 
 def main(argv: list[str]) -> int:
@@ -146,7 +155,7 @@ def main(argv: list[str]) -> int:
             print(f"{k:10} {g['judul']}")
         return 0
     failed = 0
-    for key in argv or list(groups):
+    for key in argv or [k for k, g in groups.items() if not g.get("optional")]:
         g = groups[key]
         print(f"[{key}] {g['judul']}", flush=True)
         if g.get("done") and (MODELS / g["done"]).exists():

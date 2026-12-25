@@ -27,6 +27,10 @@ Suara mikrofon dikirim sebagai PCM 16 kHz. Suara VIRA dikirim balik sebagai poto
 4. `tools/base.py` memeriksa argumen, internet, dan risiko, meminta izin kalau perlu, lalu menjalankan alat.
 5. `textnorm.py` membuang emoji dan mengubahnya menjadi ekspresi wajah, memotong kalimat, dan mengeja angka. `tts.py` mengucapkannya.
 
+`models.py` membaca kemampuan laptop, menyarankan model, mengunduhnya lewat Ollama, dan mencobanya. `llm.py` menangani perbedaan tiap model, seperti yang tidak bisa memakai alat atau yang menuliskan panggilan alatnya sebagai teks.
+
+`mimic/` menangani suara dari rekaman: `isolate.py` memisahkan musik, `sample.py` memilih bagian terbaik, `studio.py` menyimpan hasilnya, dan `engine.py` mengubah warna suara Libra saat VIRA bicara. Rekaman dikirim dari jendela pengaturan sepotong-sepotong lewat sambungan yang sama.
+
 Keadaan VIRA (diam, mendengar, berpikir, bicara) diatur oleh `companion.py`. Aturan kapan ia boleh bicara duluan juga hanya ada di sana. `activity.py` menyediakan faktanya: aplikasi yang dibuka, lama pemakaian, dan lama laptop mati menurut catatan Windows. Kalau faktanya tidak ada, VIRA tidak menyebutnya.
 
 Gerak karakter ada di `src/avatar`: `motion.ts` berisi gaya berdiri, reaksi, dan pegas tiap tulang; `arms.ts` menghitung sudut lengan untuk tubuh setiap karakter supaya tangannya sampai ke sasaran.

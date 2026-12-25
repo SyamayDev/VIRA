@@ -18,6 +18,7 @@ export interface Settings {
   };
   avatar: { model: string; scale: number; fps: 30 | 60; framing: "half" | "full"; look_at_cursor: boolean; reduce_motion: boolean };
   companion: {
+    name: string;
     proactive_enabled: boolean; greet_once_per_session: boolean; idle_prompt_minutes: number; cooldown_minutes: number; max_per_hour: number;
     mode: "normal" | "focus" | "quiet"; quiet_when_fullscreen: boolean; dance: boolean; quiet_apps: string[];
   };
@@ -31,6 +32,20 @@ export interface EngineInfo { id: string; label: string; online: boolean; instal
 export interface Fact { id: number; text: string; category: string; updated: number }
 export interface MemoryData { facts: Fact[]; summaries: { id: number; text: string; created: number }[]; reminders: { id: number; text: string; due: number }[] }
 export interface Diagnostics { version: string; system: string; items: { name: string; ok: boolean; detail: string; help: string }[]; timings: Record<string, number> }
+export interface MyVoice { id: string; name: string; base: string; like: "tinggi" | "sedang" | "rendah"; made: number }
+export interface MyVoiceList { ready: boolean; possible: boolean; mb: number; busy: boolean; items: MyVoice[] }
+export interface VoiceStep {
+  text?: string; done?: number; total?: number; error?: string; cancelled?: boolean; installed?: boolean;
+  checked?: boolean; parts?: [number, number][]; seconds?: number; notes?: string[]; cleaned?: boolean; wav?: string;
+  learned?: string; like?: MyVoice["like"];
+}
+export interface ModelItem {
+  name: string; label: string; gb: number; about: string; sees: boolean; tools: boolean; tested: boolean; installed: boolean;
+  fit: "lancar" | "lambat" | "berat"; best: boolean;
+}
+export interface ModelList { running: boolean; machine: { ram: number; gpu: string; vram: number; free: number }; items: ModelItem[]; using: string }
+export interface ModelPull { name: string; done?: number; total?: number; checking?: boolean; ok?: boolean; error?: string; cancelled?: boolean }
+export interface ModelTrial { name: string; busy?: boolean; error?: string; text?: string; load?: number; first?: number; speed?: number; tools?: boolean; sees?: boolean }
 export interface ConfirmRequest { id: string; title: string; detail: string }
 export type CoreState = "idle" | "listening" | "thinking" | "speaking" | "error";
 export type ToolStatus = "running" | "waiting" | "done" | "denied" | "failed" | "offline";

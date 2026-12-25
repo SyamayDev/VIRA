@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Meter } from "../audio/Meter";
 import { Avatar } from "../avatar/Avatar";
+import { DEFAULT_MODEL } from "../avatar/default";
 import { Icon } from "../icons";
 import { type Hooks, useVira } from "../state/useVira";
 import type { Item } from "../types";
@@ -20,6 +21,7 @@ export function Companion() {
   const [side, setSide] = useState<"left" | "right">("right");
   const [avatarProblem, setAvatarProblem] = useState("");
   const s = v.settings;
+  const name = s?.companion.name ?? "VIRA";
   const latest = useRef({ v, chat });
   latest.current = { v, chat };
 
@@ -39,30 +41,49 @@ export function Companion() {
   }, []);
 
   const model = s?.avatar.model;
+  const shown = useRef("");
   useEffect(() => {
-    if (!model) return;
+    if (!model || model === shown.current) return;
+    let stale = false;
     let first = !avatar.current?.ready;
     let photo: ReturnType<typeof setTimeout> | undefined;
     void (async () => {
-      const available: string[] = await window.vira.models();
-      const pick = available.includes(model) ? model : available[0];
-      if (!pick) return setAvatarProblem("Model karakter belum diunduh. Jalankan scripts\\setup.ps1.");
-      try {
-        await avatar.current!.loadModel(`app://vira/vrm/${encodeURIComponent(pick)}`);
+      const all = await window.vira.models();
+      if (stale) return;
+      if (!all.length) return setAvatarProblem("Model karakter belum diunduh. Jalankan scripts\\setup.ps1.");
+      // Pilihan pengguna, lalu karakter bawaan, lalu yang mana saja, supaya VIRA selalu punya tubuh.
+      const wanted = all.find((c) => c.id === model);
+      const order = [...new Set([wanted, all.find((c) => c.id === DEFAULT_MODEL), ...all.filter((c) => !c.mine)])].filter((c) => !!c).slice(0, 3);
+      for (const c of order) {
+        try {
+          await avatar.current!.loadModel(c.url);
+        } catch (e) {
+          console.error("Karakter gagal dimuat", c.id, e);
+          if (stale) return;
+          continue;
+        }
+        if (stale) return;
+        shown.current = c.id;
         setAvatarProblem("");
+        if (c !== wanted) {
+          latest.current.v.notify(wanted ? `Karakter ${wanted.name} tidak bisa dibuka, jadi aku pakai penampilan bawaan dulu.` : "Berkas karakter yang kamu pilih sudah tidak ada, jadi aku pakai penampilan bawaan dulu.");
+          latest.current.v.patch({ avatar: { model: c.id } });
+        }
         if (first) avatar.current!.play("wave");
-        clearTimeout(photo);
         photo = setTimeout(() => {
           const data = avatar.current?.portrait();
-          if (data) void window.vira.savePortrait({ model: pick, photo: data });
+          if (data) void window.vira.savePortrait({ model: c.id, photo: data });
         }, first ? 6000 : 1500);
-      } catch (e) {
-        console.error("Karakter gagal dimuat", e);
-        setAvatarProblem("Model karakter tidak bisa dibuka. Pilih model lain di Pengaturan.");
+        first = false;
+        return;
       }
-      first = false;
+      shown.current = "";
+      setAvatarProblem("Karakternya tidak bisa dibuka. Pilih karakter lain di Pengaturan.");
     })();
-    return () => clearTimeout(photo);
+    return () => {
+      stale = true;
+      clearTimeout(photo);
+    };
   }, [model]);
 
   useEffect(() => {
@@ -166,7 +187,7 @@ export function Companion() {
 
   return (
     <div className={`stage ${side}`}>
-      <canvas ref={canvas} className="avatar" onPointerDown={down} onDoubleClick={() => setChat((c) => !c)} aria-label="Karakter VIRA. Klik dua kali untuk membuka obrolan." />
+      <canvas ref={canvas} className="avatar" onPointerDown={down} onDoubleClick={() => setChat((c) => !c)} aria-label={`${name}. Klik dua kali untuk membuka obrolan.`} />
       <div className="column">
         {v.toast && <div className="toast" data-hit role="status">{v.toast}<button className="icon tiny" onClick={() => v.notify("")} aria-label="Tutup pesan"><Icon name="close" size={14} /></button></div>}
         {avatarProblem && <div className="toast" data-hit role="alert">{avatarProblem}</div>}
@@ -187,7 +208,7 @@ export function Companion() {
       </div>
       <div className={`dock ${dock ? "open" : ""}`} data-hit={dock || undefined}>
         {status && <div className={`status ${v.connected ? v.state : "error"}`} role="status">{v.micMode && !v.transcribing ? <Meter mic={v.mic} /> : <i />}{status}</div>}
-        <div className="buttons" role="toolbar" aria-label="Kendali VIRA">
+        <div className="buttons" role="toolbar" aria-label={`Kendali ${name}`}>
           <Btn icon="mic" label={v.micMode === "ptt" ? "Selesai bicara" : `Bicara (${pretty(s?.window.hotkey_talk)})`} on={v.micMode === "ptt"} click={v.talk} />
           <Btn icon="waves" label={v.micMode === "hands_free" ? "Matikan mode ngobrol" : "Mode ngobrol, tanpa tekan tombol"} on={v.micMode === "hands_free"} click={v.handsFree} />
           <Btn icon="chat" label={chat ? "Tutup obrolan" : "Ketik obrolan"} on={chat} click={() => setChat((c) => !c)} />
@@ -256,7 +277,7 @@ function ImageItem({ path }: { path: string }) {
   useEffect(() => void window.vira.previewImage(path).then(setSrc), [path]);
   return (
     <button className="picture" onClick={() => void window.vira.showFile(path)} title="Tampilkan di folder">
-      {src && <img src={src} alt="Gambar buatan VIRA" />}
+      {src && <img src={src} alt="Gambar buatan AI" />}
       <span><Icon name="folder" size={14} />{path.split("\\").at(-1)}</span>
     </button>
   );
@@ -284,7 +305,7 @@ function Chat(p: { items: Item[]; busy: boolean; connected: boolean; say: (t: st
         const t = e.currentTarget;
         pinned.current = t.scrollHeight - t.scrollTop - t.clientHeight < 40;
       }}>
-        {!p.items.length && <p className="empty">Ketik apa saja. Contohnya: buka YouTube, buat folder VIRA Assets, atau cerita soal harimu.</p>}
+        {!p.items.length && <p className="empty">Ketik apa saja. Contohnya: buka YouTube, buat folder Liburan di Desktop, atau cerita soal harimu.</p>}
         {p.items.map((i) => i.kind === "tool" ? <ToolRow key={i.id} item={i} />
           : i.kind === "image" ? <ImageItem key={i.id} path={i.path} />
           : i.kind === "plan" ? <PlanCard key={i.id} steps={i.steps} live={p.busy} />

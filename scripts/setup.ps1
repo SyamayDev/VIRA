@@ -4,9 +4,9 @@
 
     -Ya              jangan bertanya, langsung pasang dengan pilihan yang disarankan
     -TanpaGambar     lewati pembuat gambar (hemat sekitar 5 GB)
-    -TanpaOtak       jangan memasang Ollama dan model otaknya (pasang sendiri nanti)
+    -TanpaOtak       jangan memasang Ollama (pasang sendiri nanti)
     -TanpaPintasan   jangan membuat pintasan di desktop dan Start Menu
-    -Model nama      pilih sendiri model otaknya, contoh: -Model qwen3.5:4b
+    -Model nama      unduh model AI ini sekarang juga, contoh: -Model qwen3.5:4b. Tanpa ini, modelnya dipilih saat VIRA pertama dibuka
 #>
 param([switch]$Ya, [switch]$TanpaGambar, [switch]$TanpaOtak, [switch]$TanpaPintasan, [string]$Model = "")
 $ErrorActionPreference = "Stop"
@@ -58,9 +58,8 @@ try {
   Info "RAM $ram GB. $(if ($gpu) { "$($gpu[0]), VRAM $([math]::Round($vram / 1024)) GB." } else { 'Kartu grafis NVIDIA tidak ditemukan. VIRA tetap jalan memakai prosesor, tapi jawabannya lambat.' })"
   if ($ram -lt 15) { Write-Host "   RAM di bawah 16 GB. VIRA bisa terasa berat di laptop ini." -ForegroundColor Yellow }
 
-  # Otak dipilih dari VRAM. Pembuat gambar butuh VRAM sekitar 6 GB.
-  if (-not $Model) { $Model = if ($vram -ge 11500) { "gemma4:12b" } elseif ($vram -ge 7500) { "qwen3.5:9b" } else { "qwen3.5:4b" } }
-  $brain = switch ($Model) { "gemma4:12b" { 8.0 } "qwen3.5:9b" { 6.6 } default { 3.5 } }
+  # Model AI-nya dipilih di panduan awal VIRA, dari 3 sampai 8 GB. Ollama sendiri butuh sekitar 2 GB. Pembuat gambar butuh VRAM sekitar 6 GB.
+  $brain = 2 + $(if ($Model) { 8 } else { 3 })
   $gambar = -not $TanpaGambar -and $vram -ge 5800
   $need = 6 + $(if ($gambar) { 5.5 } else { 0 })
 
@@ -69,8 +68,9 @@ try {
   Info "Python khusus VIRA dan paketnya     1 GB     dari github.com/astral-sh dan pypi.org"
   Info "Karakter, suara, dan pendengaran    4 GB     dari huggingface.co dan github.com"
   if ($gambar) { Info "Pembuat gambar                      5,1 GB   dari huggingface.co dan github.com" }
-  if (-not $TanpaOtak) { Info "Otak $Model lewat Ollama      $brain GB   dari ollama.com" }
-  Info "Semuanya masuk ke folder ini, kecuali Ollama dan otaknya yang disimpan di folder penggunamu."
+  if (-not $TanpaOtak) { Info "Ollama, penjalan model AI           2 GB     dari ollama.com" }
+  if ($Model) { Info "Model AI $Model, lewat Ollama" } else { Info "Model AI dipilih saat VIRA pertama dibuka, ukurannya 3 sampai 8 GB sesuai laptopmu." }
+  Info "Semuanya masuk ke folder ini, kecuali Ollama dan model AI-nya yang disimpan di folder penggunamu."
   Info "Lama pemasangan tergantung internet. Kalau terputus, jalankan lagi dan unduhannya dilanjutkan."
 
   $here = (Get-Item -LiteralPath $root).PSDrive; $free = $here.Free / 1GB
@@ -78,7 +78,7 @@ try {
   if ((Test-Path "models\whisper-large-v3-turbo\model.bin") -and (Test-Path ".venv\Scripts\python.exe")) { $need = 2 }  # melanjutkan pemasangan
   $needHere = $need + $(if (-not $TanpaOtak -and $here.Name -eq $userDrive.Name) { $brain } else { 0 })
   if ($free -lt $needHere) { throw ("Ruang kosong di drive {0} tinggal {1:N0} GB, butuh sekitar {2:N0} GB." -f $here.Name, $free, $needHere) }
-  if (-not $TanpaOtak -and $here.Name -ne $userDrive.Name -and $userDrive.Free / 1GB -lt $brain + 1) { throw ("Otaknya disimpan di drive {0}, tetapi ruang kosongnya tinggal {1:N0} GB." -f $userDrive.Name, ($userDrive.Free / 1GB)) }
+  if (-not $TanpaOtak -and $here.Name -ne $userDrive.Name -and $userDrive.Free / 1GB -lt $brain + 1) { throw ("Model AI-nya disimpan di drive {0}, tetapi ruang kosongnya tinggal {1:N0} GB." -f $userDrive.Name, ($userDrive.Free / 1GB)) }
   if (-not $Ya) {
     $a = Read-Host "`n   Lanjut memasang? Ketik Y lalu Enter"
     if ($a -notmatch "^(y|ya|yes)$") { Write-Host "   Dibatalkan. Belum ada yang dipasang."; return }
@@ -125,7 +125,7 @@ try {
   if ($kurang) { Write-Host "   Ada bagian yang belum terunduh. VIRA tetap bisa dibuka. Jalankan pemasangan ini lagi kapan saja untuk melengkapinya." -ForegroundColor Yellow }
 
   if (-not $TanpaOtak) {
-    Step "Otak VIRA"
+    Step "Ollama"
     $ollama = Find-Ollama
     if (-not $ollama) {
       if (-not (Get-Command winget -ErrorAction SilentlyContinue)) { throw "Pasang Ollama dari https://ollama.com/download, lalu jalankan ini lagi." }
@@ -140,16 +140,15 @@ try {
       for ($i = 0; $i -lt 40 -and -not (Test-Ollama); $i++) { Start-Sleep 1 }
       if (-not (Test-Ollama)) { throw "Ollama belum menyala. Buka Ollama dari Start Menu, lalu jalankan ini lagi." }
     }
-    $have = (& $ollama list) -join "`n"
-    if ($have -notmatch "(?m)^$([regex]::Escape($Model))\s") { Run { & $ollama pull $Model } "Otaknya belum terunduh lengkap. Jalankan lagi untuk melanjutkan." }
-    Info "Memakai $Model."
+    if ($Model) { Run { & $ollama pull $Model } "Model AI-nya belum terunduh lengkap. Jalankan lagi untuk melanjutkan." }
+    Info "Siap."
   }
 
   if (-not $TanpaPintasan) { Step "Pintasan"; & (Join-Path $PSScriptRoot "shortcut.ps1") }
   if ((Test-Path $tmp) -and -not (Get-ChildItem $tmp)) { Remove-Item $tmp }
 
   Write-Host "`n  Selesai! VIRA sudah siap." -ForegroundColor Green
-  Info "Buka lewat pintasan VIRA di desktop. Pertama kali dibuka, jawaban pertamanya bisa makan satu sampai dua menit."
+  Info "Buka lewat pintasan VIRA di desktop. Panduan awalnya mengajakmu memilih nama, karakter, suara, dan model AI."
   if (-not $Ya) { $a = Read-Host "`n   Buka VIRA sekarang? Ketik Y lalu Enter"; if ($a -match "^(y|ya|yes)$") { Start-Process $exe -WorkingDirectory $root } }
 } catch {
   Write-Host "`n  Belum selesai: $($_.Exception.Message)" -ForegroundColor Red

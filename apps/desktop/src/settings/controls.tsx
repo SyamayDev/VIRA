@@ -1,4 +1,4 @@
-import { type ReactNode, useEffect, useId, useState } from "react";
+import { type ReactNode, useEffect, useId, useRef, useState } from "react";
 
 export function Section({ title, intro, children }: { title: string; intro?: string; children: ReactNode }) {
   return <section className="section"><h2>{title}</h2>{intro && <p className="intro">{intro}</p>}{children}</section>;
@@ -42,4 +42,15 @@ export function TextInput({ value, max, placeholder, save }: { value: string; ma
   useEffect(() => setV(value), [value]);
   const commit = () => v.trim() !== value && save(v.trim());
   return <input className="text" value={v} maxLength={max} placeholder={placeholder} onChange={(e) => setV(e.target.value)} onBlur={commit} onKeyDown={(e) => e.key === "Enter" && commit()} />;
+}
+
+/** Kotak di tengah layar. Memakai <dialog> bawaan supaya tombol Esc dan urutan Tab bekerja sendiri. */
+export function Box({ label, close, wide, children }: { label: string; close: () => void; wide?: boolean; children: ReactNode }) {
+  const ref = useRef<HTMLDialogElement>(null);
+  useEffect(() => {
+    const d = ref.current!;
+    d.showModal();
+    return () => d.close();
+  }, []);
+  return <dialog ref={ref} className={`box ${wide ? "wide" : ""}`} aria-label={label} onCancel={(e) => { e.preventDefault(); close(); }}>{children}</dialog>;
 }

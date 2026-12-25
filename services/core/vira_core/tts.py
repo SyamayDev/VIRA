@@ -18,6 +18,9 @@ from typing import Protocol
 import numpy as np
 
 from . import paths
+from .mimic.engine import RATE as MIMIC_RATE
+from .mimic.engine import Changer
+from .mimic.studio import Shelf
 from .textnorm import for_speech
 
 log = logging.getLogger("vira.tts")
@@ -110,6 +113,67 @@ class Libra:
                 yield np.clip(item * LOUDNESS.get(voice, 1.0), -1, 1), 24000
         finally:
             stop.set()
+
+
+GROW = 1.35  # potongan berikutnya harus jadi selagi potongan sebelumnya masih terdengar, jadi panjangnya naik sedikit demi sedikit
+
+
+class Mimic:
+    """Suara dari contoh rekaman pengguna. Libra yang mengucapkan kalimatnya, lalu warnanya diubah. Sepenuhnya di laptop ini."""
+
+    name, label, online, default = "tiru", "Suaramu sendiri", False, ""
+
+    def __init__(self, libra: Libra, changer: Changer | None = None, shelf: Shelf | None = None):
+        self.libra, self.changer, self.shelf = libra, changer or Changer(paths.MODELS / "tiru"), shelf or Shelf()
+        self.lag = 0.8  # detik ancang-ancang supaya kalimatnya tidak terputus, menyesuaikan diri dengan laptopnya
+
+    def installed(self) -> bool:
+        return self.libra.installed() and self.changer.installed() and bool(self.shelf.all())
+
+    def voices(self) -> list[Voice]:
+        return [Voice(i["id"], i["name"]) for i in self.shelf.all()]
+
+    async def stream(self, text, voice, speed, lang, mood="netral", quick=False):
+        try:
+            v = await asyncio.to_thread(self.shelf.load, voice)
+        except Exception as e:
+            raise TTSError("Suara ini tidak bisa dibaca") from e
+        said, held, least = self.libra.stream(text, v["base"], speed, lang, mood, quick), [], 1.2 if quick else 2.0
+
+        async def change() -> np.ndarray:
+            whole = np.concatenate(held)
+            held.clear()
+            try:
+                return np.clip(await asyncio.to_thread(self.changer.speak, whole, v["voice"]) * v["gain"], -1, 1)
+            except Exception as e:
+                raise TTSError("Pengubah suara sedang bermasalah") from e
+
+        start, played, late, head = 0.0, 0.0, 0.0, self.lag if quick else 0.0
+
+        def timed(wav: np.ndarray) -> tuple[np.ndarray, int]:
+            nonlocal start, played, late
+            now = time.perf_counter()
+            if start:
+                late = max(late, now - start - played)
+            elif head:
+                wav = np.concatenate([np.zeros(round(head * MIMIC_RATE), wav.dtype), wav])
+                played -= head
+            start = start or now
+            played += len(wav) / MIMIC_RATE
+            return wav, MIMIC_RATE
+
+        try:
+            async for wav, _ in said:  # potongan Libra selalu berakhir di titik sunyi, jadi sambungannya tidak terdengar
+                held.append(wav)
+                if sum(map(len, held)) >= least * MIMIC_RATE:
+                    yield timed(await change())
+                    least = min(2.6, least * GROW)
+            if held:
+                yield timed(await change())
+            if quick:
+                self.lag = round(min(2.0, max(late + 0.1, self.lag * 0.9)), 2)
+        finally:
+            await said.aclose()
 
 
 class Supertonic:
@@ -231,7 +295,8 @@ def cushion(text: str, pace: float) -> float:
 class Speaker:
     def __init__(self) -> None:
         self.pace: dict[str, float] = {}
-        self.engines: dict[str, Engine] = {e.name: e for e in (Libra(), Supertonic(), Edge())}
+        libra = Libra()
+        self.engines: dict[str, Engine] = {e.name: e for e in (libra, Mimic(libra), Supertonic(), Edge())}
 
     def pick(self, name: str, online: bool) -> Engine | None:
         """Mesin pilihan pengguna, atau pengganti yang offline. Tidak pernah berpindah sendiri ke layanan online."""
@@ -256,12 +321,13 @@ class Speaker:
             ids = [v.id for v in e.voices()]
             v = voice if voice in ids else e.default if e.default in ids else next(iter(ids), "")
             pieces = e.stream(clean, v, speed, guess_lang(clean), mood, quick)
-            need, saved, start, ahead = cushion(clean, self.pace.get(e.name, 2.0)), [], 0.0, 0.0
+            need, saved, start, ahead = cushion(clean, self.pace.get(e.name, 2.0)) if e.name != "tiru" or not quick else 0.0, [], 0.0, 0.0
             try:
                 async for wav, sr in pieces:
                     if not len(wav):
                         continue
-                    sr = round(sr * 2 ** (sweet / 12))
+                    if e.name != "tiru":  # suara tiruan dibiarkan seperti contohnya
+                        sr = round(sr * 2 ** (sweet / 12))
                     piece = (to_wav(wav, sr), len(wav) / sr)
                     now = time.perf_counter()
                     if start:

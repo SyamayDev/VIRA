@@ -29,10 +29,11 @@ export class CoreProcess {
     const child = spawn(python, ["-X", "utf8", "-m", "vira_core"], {
       cwd: join(this.root, "services", "core"),
       windowsHide: true,
-      stdio: ["ignore", "pipe", "pipe"],
-      env: { ...process.env, VIRA_TOKEN: token, VIRA_UI_PID: String(process.pid), VIRA_ROOT: this.root, VIRA_DEV_ORIGIN: this.devOrigin },
+      stdio: ["pipe", "pipe", "pipe"],
+      env: { ...process.env, VIRA_STDIN: "1", VIRA_TOKEN: token, VIRA_UI_PID: String(process.pid), VIRA_ROOT: this.root, VIRA_DEV_ORIGIN: this.devOrigin },
     });
     this.child = child;
+    child.stdin?.on("error", () => undefined); // salurannya ikut tertutup kalau layanan inti sudah berhenti
     let buffer = "";
     let errors = "";
     child.stdout?.on("data", (d: Buffer) => {
@@ -64,7 +65,10 @@ export class CoreProcess {
     });
   }
 
-  /** Beri waktu untuk menutup sendiri. Layanan inti juga berhenti kalau proses ini hilang. */
+  /**
+   * Menutup saluran masuknya adalah tanda untuk berhenti. Layanan inti lalu menutup dirinya sendiri, dan boleh sedikit lebih lama dari
+   * jendelanya kalau masih menulis ringkasan obrolan. Batas waktunya dijaga di server.py.
+   */
   async stop(): Promise<void> {
     this.stopping = true;
     const child = this.child;
@@ -72,7 +76,7 @@ export class CoreProcess {
     await new Promise<void>((done) => {
       const timer = setTimeout(done, 1500);
       child.once("exit", () => (clearTimeout(timer), done()));
-      child.kill();
+      child.stdin?.end();
     });
   }
 }

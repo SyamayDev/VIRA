@@ -25,6 +25,7 @@ export class Connection {
     clearTimeout(this.timer);
     const old = this.ws;
     this.ws = null;
+    this.connected = false;
     old?.close();
     if (!this.info) return;
     const ws = new WebSocket(`ws://127.0.0.1:${this.info.port}/ws`);

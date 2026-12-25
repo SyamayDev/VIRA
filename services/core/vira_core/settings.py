@@ -5,18 +5,20 @@ from __future__ import annotations
 import json
 import logging
 import os
+import re
 import shutil
 import time
 from pathlib import Path
 from typing import Any, Literal
 from urllib.parse import urlparse
 
-from pydantic import BaseModel, ConfigDict, Field, ValidationError
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
 
 from . import paths
 
 log = logging.getLogger("vira.settings")
 VERSION = 3
+DEFAULT_NAME = "VIRA"
 
 
 class _M(BaseModel):
@@ -50,7 +52,7 @@ class LLM(_M):
 
 
 class Speech(_M):
-    engine: Literal["libra", "supertonic", "edge"] = "libra"
+    engine: Literal["libra", "tiru", "supertonic", "edge"] = "libra"
     voice: str = "mayla"
     speed: float = Field(1.05, ge=0.6, le=1.6)
     sweetness: float = Field(0.0, ge=0, le=4)  # nada dinaikkan sekian semiton. Makin tinggi makin imut, tetapi makin terdengar buatan
@@ -73,6 +75,7 @@ class Avatar(_M):
 
 
 class Companion(_M):
+    name: str = Field(DEFAULT_NAME, max_length=24)  # nama panggilan asistennya. Nama aplikasinya sendiri tetap VIRA
     proactive_enabled: bool = True
     greet_once_per_session: bool = True
     # Bawaannya tingkat "bawel", sesuai permintaan pemilik. Tingkat lain ada di Pengaturan.
@@ -83,6 +86,12 @@ class Companion(_M):
     quiet_when_fullscreen: bool = True
     dance: bool = True
     quiet_apps: list[str] = Field(default_factory=lambda: ["zoom.exe", "ms-teams.exe", "obs64.exe"])
+
+    @field_validator("name")
+    @classmethod
+    def _tidy(cls, v: str) -> str:
+        """Hanya huruf, angka, dan tanda baca yang wajar untuk nama. Kosong berarti kembali ke VIRA."""
+        return " ".join(re.sub(r"[^\w\s.'-]", " ", v).split()) or DEFAULT_NAME
 
 
 class Privacy(_M):
@@ -189,7 +198,14 @@ class SettingsStore:
         self.file.parent.mkdir(parents=True, exist_ok=True)
         tmp = self.file.with_suffix(".tmp")
         tmp.write_text(self.value.model_dump_json(indent=2), encoding="utf-8")
-        os.replace(tmp, self.file)
+        for wait in (0.05, 0.2, 0.5, None):
+            try:
+                os.replace(tmp, self.file)
+                return
+            except PermissionError:  # antivirus kadang sedang memeriksa berkasnya sebentar
+                if wait is None:
+                    raise
+                time.sleep(wait)
 
     def patch(self, patch: dict) -> Settings:
         """Terapkan perubahan sebagian. Melempar ValidationError kalau nilainya tidak sah."""

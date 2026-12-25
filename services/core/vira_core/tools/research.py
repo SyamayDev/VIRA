@@ -112,7 +112,7 @@ async def summarize_document(ctx: Ctx, path: str, focus: str = ""):
         {"catatan": f"Dokumennya sangat panjang, {skipped} bagian di antaranya dilewati"} if skipped > 0 else {})
 
 
-@tool("compose_message", "Menyiapkan pesan WhatsApp atau email yang sudah terisi, supaya dia tinggal memeriksa dan menekan kirim sendiri. VIRA tidak mengirimnya.",
+@tool("compose_message", "Menyiapkan pesan WhatsApp atau email yang sudah terisi, supaya dia tinggal memeriksa dan menekan kirim sendiri. Kamu tidak mengirimnya.",
       {"app": S("Tempat menulis", enum=["whatsapp", "gmail", "email"]), "text": S("Isi pesan lengkap"), "to": S("Nomor WhatsApp atau alamat email, kalau dia menyebutnya"),
        "subject": S("Judul email")}, ["app", "text"], label=lambda a: f"Menyiapkan pesan {a['app']}", internet=True)
 async def compose_message(ctx: Ctx, app: str, text: str, to: str = "", subject: str = ""):

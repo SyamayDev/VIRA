@@ -183,6 +183,7 @@ async def run(ctx: Ctx, name: str, raw_args: dict[str, Any]) -> dict[str, Any]:
     t = REGISTRY.get(name)
     if t is None or t.schema() not in schemas(ctx):
         return {"ok": False, "error": f"Alat '{name}' tidak tersedia"}
+    args: dict[str, Any] | None = None
     try:
         args = clean_args(t, raw_args)
         ctx.emit("tool", name=name, label=t.label(args), status="running")
@@ -206,8 +207,13 @@ async def run(ctx: Ctx, name: str, raw_args: dict[str, Any]) -> dict[str, Any]:
             ctx.turn.tainted = True
         ctx.emit("tool", name=name, label=t.label(args), status="done")
         return {"ok": True, **(result if isinstance(result, dict) else {"hasil": result})}
+    except asyncio.CancelledError:  # dihentikan pengguna: kartunya tidak boleh terus berputar
+        if args is not None:
+            ctx.emit("tool", name=name, label=t.label(args), status="denied")
+        raise
     except ToolError as e:
-        ctx.emit("tool", name=name, label=t.name, status="failed", detail=str(e))
+        if args is not None:  # argumen yang belum lengkap diperbaiki model sendiri, belum ada yang dikerjakan
+            ctx.emit("tool", name=name, label=t.name, status="failed", detail=str(e))
         return {"ok": False, "error": str(e)}
     except TimeoutError:
         ctx.emit("tool", name=name, label=t.name, status="failed", detail="waktu habis")

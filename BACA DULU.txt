@@ -8,8 +8,9 @@ CARA MEMASANG
 3. Baca daftar yang akan dipasang, ketik Y, lalu Enter.
 4. Tunggu sampai muncul "Selesai". Butuh internet, sekitar 8 sampai 18 GB
    tergantung laptopnya. Kalau terputus, jalankan lagi, unduhannya dilanjutkan.
-5. Buka VIRA lewat pintasan di desktop. Jawaban pertamanya bisa makan
-   satu sampai dua menit, sesudah itu jauh lebih cepat.
+5. Buka VIRA lewat pintasan di desktop. Panduan awalnya mengajakmu memilih
+   nama, karakter, suara, model AI, dan mikrofon. Model AI-nya diunduh di
+   langkah itu, 3 sampai 8 GB sesuai pilihanmu.
 
 YANG DIBUTUHKAN
 Windows 11 64-bit, RAM 16 GB, ruang kosong 12 sampai 25 GB.
@@ -22,6 +23,7 @@ Mengetik      : klik dua kali badan VIRA
 Memindahkan   : tekan dan seret badan VIRA
 Sembunyi      : Ctrl + Alt + H
 Keluar        : klik kanan ikon VIRA di pojok kanan bawah layar
+Ganti nama, karakter, suara, atau model AI: di Pengaturan
 
 KALAU ADA MASALAH
 - Peringatan biru Windows: wajar untuk program baru tanpa sertifikat berbayar.

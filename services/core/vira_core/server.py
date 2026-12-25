@@ -10,6 +10,8 @@ import os
 import secrets
 import socket
 import sys
+import threading
+import time
 from contextlib import asynccontextmanager
 from logging.handlers import RotatingFileHandler
 
@@ -23,6 +25,8 @@ log = logging.getLogger("vira.server")
 TOKEN = os.environ.get("VIRA_TOKEN") or secrets.token_urlsafe(32)
 ORIGINS = {"app://vira", "file://", "null", ""} | {o for o in os.environ.get("VIRA_DEV_ORIGIN", "").split(",") if o}
 MAX_TEXT = 200_000
+MAX_SAMPLE = 900_000  # potongan rekaman contoh suara, hanya dari jendela pengaturan
+LAST_CALL = 25  # detik paling lama untuk menutup diri
 
 
 @asynccontextmanager
@@ -54,8 +58,9 @@ async def ws(sock: WebSocket):
     out: asyncio.Queue[dict] = asyncio.Queue()
     main = hello.get("role") != "settings"
     clients.add(out)
+    send = lambda m: [q.put_nowait(m) for q in clients]  # noqa: E731
     if main:
-        core.send = lambda m: [q.put_nowait(m) for q in clients]
+        core.attach(send)
 
     async def pump():
         while True:
@@ -68,24 +73,23 @@ async def ws(sock: WebSocket):
             m = await sock.receive()
             if m["type"] == "websocket.disconnect":
                 break
-            if m.get("bytes") is not None:
-                if main and len(m["bytes"]) <= 64_000:
-                    await core.mic_audio(m["bytes"])
-                continue
-            if len(m.get("text") or "") > MAX_TEXT:
-                continue
             try:
-                data = json.loads(m["text"])
-                if isinstance(data, dict):
+                if m.get("bytes") is not None:
+                    if main and len(m["bytes"]) <= 64_000:
+                        await core.mic_audio(m["bytes"])
+                elif len(m.get("text") or "") <= (MAX_TEXT if main else MAX_SAMPLE) and isinstance(data := json.loads(m["text"]), dict):
                     await core.handle(data)
             except (ValueError, KeyError, TypeError) as e:
                 log.warning("Pesan tidak sah: %s", type(e).__name__)
+            except Exception as e:  # satu permintaan yang gagal tidak boleh memutus sambungan dan obrolannya
+                log.error("Permintaan gagal: %s", type(e).__name__, exc_info=e)
+                out.put_nowait({"type": "notice", "level": "error", "text": "Yang barusan gagal aku kerjakan. Coba sekali lagi ya."})
     except WebSocketDisconnect:
         pass
     finally:
         pumping.cancel()
         clients.discard(out)
-        if main:
+        if main and core.send is send:  # jendela yang memuat ulang bisa sudah tersambung lagi sebelum sambungan lamanya selesai ditutup
             core.send = None
             await core.mic_stop(cancel=True)
             await core.stop()
@@ -117,6 +121,17 @@ async def _watch_parent() -> None:
             return
 
 
+def _watch_stdin() -> None:
+    """Aplikasi desktop menutup saluran ini saat VIRA ditutup. Sisa pekerjaannya, misalnya ringkasan obrolan, diberi waktu yang terbatas."""
+    try:
+        sys.stdin.buffer.read()
+    except (OSError, ValueError):
+        pass
+    server.should_exit = True
+    time.sleep(LAST_CALL)
+    os._exit(0)
+
+
 server: uvicorn.Server
 
 
@@ -135,6 +150,8 @@ def main() -> None:
         serving = asyncio.create_task(server.serve(sockets=[sock]))
         while not server.started and not serving.done():
             await asyncio.sleep(0.05)
+        if os.environ.get("VIRA_STDIN"):
+            threading.Thread(target=_watch_stdin, daemon=True).start()
         print("VIRA_READY " + json.dumps({"port": sock.getsockname()[1]}), flush=True)
         await serving
         watcher.cancel()

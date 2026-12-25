@@ -2,18 +2,26 @@
 
 from __future__ import annotations
 
+import asyncio
 import base64
 import json
 import logging
 import re
 import time
 from collections.abc import AsyncIterator
+from contextlib import aclosing
 from dataclasses import dataclass, field
 from typing import Any, Protocol
 
 import httpx
 
+from . import vram
+
 log = logging.getLogger("vira.llm")
+
+
+# Terjadi kalau pembaruan otomatis Ollama terputus di tengah jalan: programnya masih menyala, tetapi mesin modelnya hilang.
+BROKEN = "Ollama di laptop ini tidak lengkap, biasanya karena pembaruannya terputus. Pasang ulang dari ollama.com/download. Model yang sudah diunduh tetap aman."
 
 
 class LLMError(Exception):
@@ -54,6 +62,17 @@ class _Looped(Exception):
     """Gemma 4 kadang mengulang blok pikiran kosong tanpa henti, sehingga jawabannya tidak pernah muncul."""
 
 
+class _NoSilence(Exception):
+    """Sebagian model tidak bisa menjawab tanpa berpikir dulu."""
+
+
+class _Copied(Exception):
+    """Model kecil kadang menyalin jawabannya sendiri yang sebelumnya, padahal pertanyaannya sudah lain."""
+
+
+COPIED = 30  # huruf pertama yang sama persis sebelum dianggap menyalin. Sapaan seperti "Halo Syah!" masih boleh sama
+_AGAIN = re.compile(r"\b(ulang\w*|sekali lagi|repeat|again|(bilang|ngomong|jawab\w*|kata\w*)\b.{0,12}\btadi)\b", re.I)
+
 _GLOOMY = re.compile(r"\b(sedih|capek|cape|lelah|sakit|dimarahi\w*|gagal|kecewa|nangis|stres+|takut|kesel|putus|sad|tired|sick)\b", re.I)
 
 
@@ -62,57 +81,96 @@ class Ollama:
 
     def __init__(self, base_url: str, model: str, context: int, keep_alive_minutes: int):
         self.base, self.model, self.context = base_url.rstrip("/"), model, context
-        self.keep_alive = f"{keep_alive_minutes}m" if keep_alive_minutes else 0
+        self.keep_alive = f"{max(1, keep_alive_minutes)}m"  # nol membuat sebagian model macet saat dipanggil lagi
         self.http = httpx.AsyncClient(timeout=_timeout(), trust_env=False)
-        self._thinks: bool | None = None
+        self._can: set[str] | None = None
+        self._quiet = True  # pikiran panjangnya dimatikan, kecuali modelnya menolak
+        self.fit: dict | None = None  # pengaturan yang muat di kartu grafis. None berarti belum dihitung
+        self._looked, self._squeeze, self._active = 0.0, 0, 0
+        self.used = False  # sudah membaca kepribadian VIRA sejak dimuat, diisi oleh Brain
+        self._settling = asyncio.Lock()
 
-    async def models(self) -> list[str]:
+    @property
+    def _full(self) -> str:
+        return self.model if ":" in self.model else f"{self.model}:latest"
+
+    async def catalog(self) -> list[dict]:
+        """Model yang ada di laptop, beserta ukuran dan kemampuannya."""
         try:
             r = await self.http.get(f"{self.base}/api/tags", timeout=5)
             r.raise_for_status()
-            return [m["name"] for m in r.json().get("models", [])]
-        except httpx.HTTPError as e:
+            found = r.json().get("models") or []
+        except (httpx.HTTPError, ValueError) as e:
             raise LLMError("offline", "Ollama tidak berjalan") from e
+        return [{"name": m["name"], "size": m.get("size", 0), "can": set(m["capabilities"]) if "capabilities" in m else await self._ask(m["name"])} for m in found]
 
     async def status(self) -> dict:
+        """models hanya berisi model yang bisa diajak bicara, jadi model pencari teks tidak pernah terpilih sebagai pengganti."""
         try:
-            names = await self.models()
+            names = [m["name"] for m in await self.catalog() if "completion" in m["can"]]
         except LLMError as e:
             return {"status": "offline", "detail": e.message}
-        full = self.model if ":" in self.model else f"{self.model}:latest"
-        if full not in names:
+        if self._full not in names:
             return {"status": "missing", "detail": f"Model {self.model} belum diunduh", "models": names}
         return {"status": "ready", "detail": self.model, "models": names}
 
-    async def _capabilities(self) -> set[str]:
+    async def _ask(self, name: str) -> set[str]:
         try:
-            r = await self.http.post(f"{self.base}/api/show", json={"model": self.model}, timeout=10)
+            r = await self.http.post(f"{self.base}/api/show", json={"model": name}, timeout=10)
         except httpx.HTTPError as e:
             raise LLMError("offline", "Ollama tidak berjalan") from e
-        return set(r.json().get("capabilities", [])) if r.status_code == 200 else set()
+        return set(r.json().get("capabilities", ["completion"])) if r.status_code == 200 else set()
+
+    async def abilities(self) -> set[str]:
+        """Yang bisa dilakukan model ini: tools, vision, thinking."""
+        if not self._can:
+            self._can = await self._ask(self.model)
+        return self._can
 
     async def chat(self, messages, tools, max_tokens, temperature):
-        if self._thinks is None:
-            self._thinks = "thinking" in await self._capabilities()
+        await self._settle()
+        self._active += 1
+        try:
+            async with aclosing(self._answer(messages, tools, max_tokens, temperature)) as answer:
+                async for c in answer:
+                    yield c
+        finally:
+            self._active -= 1
+
+    async def _answer(self, messages, tools, max_tokens, temperature):
+        can = await self.abilities()
         body: dict[str, Any] = {
             "model": self.model,
             "messages": [_to_ollama(m) for m in messages],
             "stream": True,
             "keep_alive": self.keep_alive,
-            "options": {"num_ctx": self.context, "num_predict": max_tokens, "temperature": temperature, "top_p": 0.9, "presence_penalty": 0.0},
+            "options": {"num_ctx": self.context, **(self.fit or {}), "num_predict": max_tokens, "temperature": temperature, "top_p": 0.9, "presence_penalty": 0.0},
         }
-        if tools:
+        if tools and "tools" in can:
             body["tools"] = tools
-        if self._thinks:
+        if "thinking" in can and self._quiet:
             body["think"] = False  # jawaban cepat lebih penting untuk percakapan suara
+        asked = next((m.get("content") or "" for m in reversed(messages) if m["role"] == "user"), "")
         if not self.model.startswith("gemma4"):
-            async for c in self._send(body):
-                yield c
-            return
+            names = {t["function"]["name"] for t in body.get("tools", [])}
+            earlier = [] if _AGAIN.search(asked) else [t for m in messages if m["role"] == "assistant" and len(t := _letters(m.get("content") or "")) >= COPIED]
+            while True:
+                try:
+                    async for c in _fresh(_spelled(self._send(body), names), earlier):
+                        yield c
+                    return
+                except _NoSilence:
+                    self._quiet = False
+                    del body["think"]
+                    body["options"]["num_predict"] = max_tokens + 1500  # pikirannya ikut memakai jatah panjang jawaban
+                except _Copied:
+                    earlier = []
+                    body["options"] |= {"repeat_penalty": 1.07, "repeat_last_n": 400}
+                    if (last := body["messages"][-1])["role"] == "user":
+                        body["messages"][-1] = {**last, "content": last["content"] + "\n(Jangan mengulang jawabanmu yang sebelumnya. Jawab yang barusan ditanyakan.)"}
         body["logprobs"] = True  # satu-satunya cara melihat blok pikiran kosong yang disembunyikan Ollama
         # Diukur 23 Des 2026: penalti pengulangan memutus sebagian besar putaran. Sisanya hilang kalau jawaban sudah dibukakan
         # dengan emoji, yang sekaligus menjadi ekspresi wajah VIRA.
-        asked = next((m.get("content") or "" for m in reversed(messages) if m["role"] == "user"), "")
         face = {"role": "assistant", "content": "🥺" if _GLOOMY.search(asked) else "😊"}
         history = body["messages"]
         for penalty, opening, patience in ((1.2, [], 3), (1.2, [face], 12), (1.3, [face], 12)):
@@ -137,8 +195,12 @@ class Ollama:
                     detail = (await r.aread()).decode("utf-8", "replace")[:300]
                     if r.status_code == 404:
                         raise LLMError("missing", f"Model {self.model} belum diunduh")
+                    if "think" in detail.lower() and "think" in body:
+                        raise _NoSilence
                     if "memory" in detail.lower():
                         raise LLMError("memory", "Memori tidak cukup untuk memuat model")
+                    if "binary not found" in detail.lower():
+                        raise LLMError("broken", BROKEN)
                     raise LLMError("error", f"Ollama menjawab {r.status_code}: {detail}")
                 async for line in r.aiter_lines():
                     if not line.strip():
@@ -162,20 +224,154 @@ class Ollama:
         except httpx.HTTPError as e:
             raise LLMError("error", f"Sambungan ke Ollama terputus ({type(e).__name__})") from e
 
-    async def unload(self) -> None:
-        """Lepas model dari VRAM, misalnya sebelum membuat gambar."""
+    async def _settle(self, now: bool = False) -> None:
+        """Menyesuaikan diri dengan sisa memori kartu grafis, sebelum model dimuat dan selama dipakai."""
+        async with self._settling:
+            if self.fit is not None and (self._active or (not now and time.monotonic() - self._looked < 60)):
+                return  # pengaturan yang berganti di tengah jawaban membuat Ollama memuat ulang modelnya
+            self._looked = time.monotonic()
+            free = await asyncio.to_thread(vram.free_mb)
+            if free is None:
+                self.fit = self.fit if self.fit is not None else {}
+                return
+            loaded = await self._loaded()
+            if self.fit is None:
+                self._squeeze = 0
+            elif loaded:
+                if free >= vram.TIGHT or self._squeeze >= 2 or self.fit.get("num_gpu") == 0:
+                    return
+                self._squeeze += 1  # muat pas-pasan, atau aplikasi lain baru saja mengambil tempatnya
+            if loaded:
+                await self._drop()
+                free = await self._vacated(free)
+            size, layers = await self._shape()
+            self.fit = vram.plan(free - vram.booking(), self.model, size, layers, self._squeeze)
+            log.info("Sisa memori kartu grafis %d MB, pengaturan model: %s", free, self.fit or "biasa")
+
+    async def _loaded(self) -> bool:
+        try:
+            r = await self.http.get(f"{self.base}/api/ps", timeout=5)
+            return self._full in {m.get("name") for m in r.json().get("models") or []}
+        except (httpx.HTTPError, ValueError):
+            return False
+
+    async def _shape(self) -> tuple[int, int]:
+        """Besar model dalam MB dan jumlah lapisannya."""
+        try:
+            tags = (await self.http.get(f"{self.base}/api/tags", timeout=5)).json().get("models") or []
+            info = (await self.http.post(f"{self.base}/api/show", json={"model": self.model}, timeout=10)).json().get("model_info") or {}
+        except (httpx.HTTPError, ValueError):
+            return 0, 0
+        return next((m.get("size", 0) for m in tags if m.get("name") == self._full), 0) // 2**20, next((v for k, v in info.items() if k.endswith(".block_count")), 0)
+
+    async def _drop(self) -> None:
+        self.used = False
         try:
             await self.http.post(f"{self.base}/api/generate", json={"model": self.model, "keep_alive": 0}, timeout=20)
         except httpx.HTTPError:
             pass
 
+    async def _vacated(self, full: int) -> int:
+        """Tempatnya baru kosong setelah mesin modelnya benar-benar berhenti, satu sampai dua detik kemudian."""
+        free = full
+        for _ in range(12):
+            await asyncio.sleep(0.4)
+            before, free = free, await asyncio.to_thread(vram.free_mb) or 0
+            if free > full + 300 and free - before < 100:
+                break
+        return free
+
+    async def unload(self, wait: bool = True) -> None:
+        """Lepas model dari VRAM, misalnya sebelum membuat gambar atau berganti model."""
+        full = await asyncio.to_thread(vram.free_mb) if wait and await self._loaded() else None
+        await self._drop()
+        self.fit = None
+        if full is not None:
+            await self._vacated(full)
+
     async def warm(self) -> float:
+        """Memuat model, lalu memastikan sisa memorinya cukup. Kalau tidak, dimuat ulang dengan pengaturan yang lebih hemat."""
         t = time.perf_counter()
-        await self.http.post(
-            f"{self.base}/api/generate",
-            json={"model": self.model, "keep_alive": self.keep_alive, "options": {"num_ctx": self.context}},
-        )
+        await self._settle(True)
+        for _ in range(3):
+            fit = self.fit
+            try:
+                await self.http.post(
+                    f"{self.base}/api/generate",
+                    json={"model": self.model, "keep_alive": self.keep_alive, "options": {"num_ctx": self.context, **(fit or {})}},
+                )
+            except httpx.HTTPError as e:
+                raise LLMError("offline", "Ollama tidak berjalan") from e
+            await self._settle(True)
+            if self.fit is fit:
+                break
         return time.perf_counter() - t
+
+
+def _letters(text: str) -> str:
+    return re.sub(r"\W+", "", text).lower()
+
+
+async def _fresh(chunks: AsyncIterator[Chunk], earlier: list[str]) -> AsyncIterator[Chunk]:
+    """Menahan awal jawaban hanya selama persis sama dengan jawaban lama. Jawaban baru lewat tanpa jeda."""
+    held, open_ = "", bool(earlier)
+    async with aclosing(chunks):
+        async for c in chunks:
+            if open_:
+                held += c.text
+                start = _letters(held)
+                if not c.tool_calls and any(e.startswith(start) for e in earlier):
+                    if len(start) >= COPIED:
+                        raise _Copied
+                    if not c.done:
+                        continue
+                open_ = False
+                c = Chunk(held, c.tool_calls, c.done)
+            yield c
+    if open_ and held:
+        yield Chunk(held)
+
+
+async def _spelled(chunks: AsyncIterator[Chunk], names: set[str]) -> AsyncIterator[Chunk]:
+    """Sebagian model menulis panggilan alatnya sebagai teks JSON. Teks seperti itu dijadikan panggilan sungguhan, bukan dibacakan."""
+    held, open_ = "", bool(names)
+    async with aclosing(chunks):
+        async for c in chunks:
+            if c.tool_calls or not open_:
+                open_ = False
+                yield Chunk(held + c.text, c.tool_calls, c.done) if held else c
+                held = ""
+                continue
+            held += c.text
+            start = held.lstrip()
+            if start and not any(start.startswith(m[: len(start)]) for m in _MARKS) and not start.startswith(_MARKS):
+                open_ = False
+                yield Chunk(held, [], c.done)
+                held = ""
+            elif c.done:
+                calls = _calls(held, names)
+                yield Chunk("" if calls else held, calls, True)
+                held = ""
+    if held:
+        yield Chunk(held)
+
+
+_MARKS = ("{", "[{", "```", "<tool_call>", "<tools>")
+
+
+def _calls(text: str, names: set[str]) -> list[ToolCall]:
+    out, reader, at = [], json.JSONDecoder(), 0
+    while (at := text.find("{", at)) >= 0:
+        try:
+            d, at = reader.raw_decode(text, at)
+        except ValueError:
+            at += 1
+            continue
+        d = d.get("function", d) if isinstance(d.get("function", d), dict) else d
+        args = d.get("arguments", d.get("parameters", {}))
+        if d.get("name") in names and isinstance(args, (dict, str)):
+            out.append(ToolCall(d["name"], _args(args)))
+    return out
 
 
 class OpenAICompatible:

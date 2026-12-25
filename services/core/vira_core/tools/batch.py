@@ -196,7 +196,7 @@ async def batch_files(ctx: Ctx, action: str, folder: str, pattern: str = "", des
     return {"dipindahkan": n, "ke": str(moves[0][1].parent), "file": [b.name for _, b in moves[:15]]} | ({"gagal_karena_sedang_dipakai": failed[:10]} if failed else {})
 
 
-@tool("undo_files", "Mengembalikan pemindahan atau penggantian nama banyak file yang terakhir dilakukan VIRA.", label="Mengembalikan file ke tempat semula", timeout=900)
+@tool("undo_files", "Mengembalikan pemindahan atau penggantian nama banyak file yang terakhir kamu lakukan.", label="Mengembalikan file ke tempat semula", timeout=900)
 async def undo_files(ctx: Ctx):
     if not ctx.undo:
         raise ToolError("Tidak ada pemindahan yang bisa dikembalikan")

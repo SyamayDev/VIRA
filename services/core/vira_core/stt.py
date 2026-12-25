@@ -5,6 +5,7 @@ from __future__ import annotations
 import logging
 import os
 import re
+import shutil
 import threading
 import time
 from collections import deque
@@ -13,12 +14,12 @@ from pathlib import Path
 
 import numpy as np
 
-from . import paths
+from . import paths, vram
 
 log = logging.getLogger("vira.stt")
 RATE = 16000
 FRAME = 512  # 32 ms
-NEED_MB = 900  # terukur 650 MB, sisanya cadangan. Di CPU satu kalimat butuh 7 sampai 13 detik, di GPU 0,2 detik.
+NEED_MB = 1100  # terukur 1.000 MB. Di CPU satu kalimat butuh 7 sampai 13 detik, di GPU 0,2 detik.
 
 # Kalimat yang sering dikarang Whisper saat rekaman hening.
 _GHOST = re.compile(
@@ -42,6 +43,9 @@ class Whisper:
 
     def installed(self) -> bool:
         return (self.folder / "model.bin").exists()
+
+    def booking(self) -> int:
+        return NEED_MB if not self.model and self.want != "cpu" and self.installed() else 0
 
     def load(self) -> str:
         with self._lock:
@@ -107,19 +111,47 @@ class Whisper:
             self.model, self.device = None, ""
 
 
+CUBLAS = ("cublasLt64_12.dll", "cublas64_12.dll")
+
+
 def _cuda_libraries() -> bool:
-    """CTranslate2 butuh cuBLAS 12. Pakai salinan yang sudah ada di laptop (sd.cpp milik VIRA atau Ollama), tanpa mengubahnya."""
+    """CTranslate2 butuh cuBLAS 12. VIRA memakai salinannya sendiri dan tidak pernah memegang berkas milik Ollama: selama
+    berkas itu dipegang, Ollama gagal memperbarui diri, pemasangnya membatalkan semuanya, dan AI di laptop ini ikut mati."""
     import ctypes
 
-    ollama = Path(os.environ.get("LOCALAPPDATA", "")) / "Programs" / "Ollama" / "lib" / "ollama" / "cuda_v12"
-    for folder in (paths.ROOT / "bin" / "sdcpp", ollama):
-        if (folder / "cublas64_12.dll").exists() and (folder / "cublasLt64_12.dll").exists():
-            os.add_dll_directory(str(folder))
-            # Dimuat lebih dulu dengan path lengkap supaya CTranslate2 menemukannya lewat nama.
-            for name in ("cublasLt64_12.dll", "cublas64_12.dll"):
-                ctypes.WinDLL(str(folder / name))
-            return True
-    return False
+    own = paths.ROOT / "bin" / "cuda"
+    ready = [f for f in (paths.ROOT / "bin" / "sdcpp", own) if all((f / name).exists() for name in CUBLAS)]
+    if not ready and not _copy_cublas(own):
+        return False
+    folder = ready[0] if ready else own
+    os.add_dll_directory(str(folder))
+    try:
+        # Dimuat lebih dulu dengan path lengkap supaya CTranslate2 menemukannya lewat nama.
+        for name in CUBLAS:
+            ctypes.WinDLL(str(folder / name))
+    except OSError:
+        if folder == own:  # tersalin tidak utuh, misalnya tepat saat Ollama sedang diperbarui: salin lagi lain kali
+            for name in CUBLAS:
+                (own / name).unlink(missing_ok=True)
+        raise
+    return True
+
+
+def _copy_cublas(own: Path) -> bool:
+    source = Path(os.environ.get("LOCALAPPDATA", "")) / "Programs" / "Ollama" / "lib" / "ollama" / "cuda_v12"
+    try:
+        size = sum((source / name).stat().st_size for name in CUBLAS)
+        if shutil.disk_usage(paths.ROOT).free < size + 2e9:
+            return False
+        own.mkdir(parents=True, exist_ok=True)
+        for name in CUBLAS:
+            part = own / f"{name}.sebagian"
+            shutil.copyfile(source / name, part)
+            part.replace(own / name)
+    except OSError as e:
+        log.info("Pustaka cuBLAS belum bisa disalin: %s", type(e).__name__)
+        return False
+    return True
 
 
 def _cuda_ready(force: bool) -> bool:
@@ -131,11 +163,7 @@ def _cuda_ready(force: bool) -> bool:
             return False
         if force:
             return True
-        import subprocess
-
-        free = int(subprocess.run(["nvidia-smi", "--query-gpu=memory.free", "--format=csv,noheader,nounits"],
-                                  capture_output=True, timeout=5, creationflags=0x08000000).stdout.split()[0])
-        return free > NEED_MB
+        return (vram.free_mb() or 0) > NEED_MB
     except Exception:
         return False
 

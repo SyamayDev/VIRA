@@ -22,19 +22,26 @@ _RULES: list[tuple[str, tuple[str, ...]]] = [
     (r"\b(bikin|buat|gambar|generate)" + _LINK + r"(\s+(aku|dong|sebuah|satu))*\s+(gambar|ilustrasi|lukisan|poster|wallpaper|logo|foto)\b|\bgambarin\b", ("create_image",)),
     (r"\b(bikin|buat)" + _LINK + r".*\bfolder\b", ("create_folder",)),
     (r"\blagu\s+apa\b|\bjudul\s+lagu|\bapa\s+judul(nya)?\b.*\b(lagu|video)\b|\bwhat\s+song\b", ("now_playing",)),
-    (r"\b(putar|puter|setel|play|mainin|nyalain)" + _LINK + r".*(\blagu\b|\bmusik\b|\bvideo\b|youtube)|^\W*(vira\W+)?(tolong\W+)?(putar|puter|play)" + _LINK, ("play_youtube",)),
+    (r"\b(putar|puter|setel|play|mainin|nyalain)" + _LINK + r".*(\blagu\b|\bmusik\b|\bvideo\b|youtube)|^\W*(tolong\W+)?(putar|puter|play)" + _LINK, ("play_youtube",)),
     (r"\b(cari|cariin|carikan|temukan|find)\b.*\b(file|dokumen|folder|berkas)\b", ("find_files",)),
-    (r"\b(cariin|carikan|googling|browsing|search)\b|^\W*(vira\W+)?((tolong|coba)\W+)?cari\b|\b(berita|kabar|info|teknologi)\b.*\bterbaru\b", ("search_web",)),
+    (r"\b(cariin|carikan|googling|browsing|search)\b|^\W*((tolong|coba)\W+)?cari\b|\b(berita|kabar|info|teknologi)\b.*\bterbaru\b", ("search_web",)),
     (r"\bhapus" + _LINK + r".*(\bfile\b|\bfolder\b|\.\w{2,4}\b)", ("delete_file",)),
     (r"\b(cek|periksa|baca|review|rangkum|ringkas)" + _LINK + r".*(\bfile\b|\bkode\b|\bdokumen\b|\w\.(py|js|ts|txt|md|pdf|docx|html|css|json|java|c|cpp)\b)", ("read_file",)),
     (r"\b(buka|bukain|bukakan|open)\b(?!\s+(puasa|hati|usaha|jam))", ("open_app", "open_website", "open_path")),
     (r"\b(tutup|tutupin|close)\b.*\b(aplikasi|jendela|chrome|notepad|word|excel|spotify|vs ?code)\b", ("close_app",)),
 ]
+def without_name(text: str, name: str = "") -> str:
+    """Membuang panggilan di depan, misalnya "Hai Aiko, ", supaya perintahnya dikenali siapa pun nama asistennya."""
+    names = "|".join(re.escape(n) for n in {name, "vira"} if n)
+    return re.sub(rf"^\W*((hai|halo|hei|hey|hi|eh|oke|ok)\W+)?({names})\b\W*", "", text, flags=re.I) or text
+
+
 _ASK_HOW = re.compile(r"\b(cara|caranya|gimana cara|bagaimana cara|how (to|do|can) (i|you)?|kenapa|mengapa|apa itu)\b", re.I)
 
 
-def hint(text: str) -> tuple[str, ...]:
-    """Nama alat yang kemungkinan dibutuhkan, atau kosong kalau ini cuma obrolan."""
+def hint(text: str, name: str = "") -> tuple[str, ...]:
+    """Nama alat yang kemungkinan dibutuhkan, atau kosong kalau ini cuma obrolan. name adalah nama asistennya."""
+    text = without_name(text, name)
     if _ASK_HOW.search(text):
         return ()
     return next((names for pattern, names in _RULES if re.search(pattern, text, re.IGNORECASE)), ())

@@ -24,7 +24,8 @@ async def gpu() -> dict | None:
 
 
 async def collect(core) -> dict:
-    llm = await (await core.brain.local()).status()
+    brain = await core.brain.local()
+    llm = await brain.status()
     mem = psutil.virtual_memory()
     g = await gpu()
     items = [
@@ -41,7 +42,8 @@ async def collect(core) -> dict:
          "help": "" if image.ready() else "Jalankan: python scripts/download_models.py gambar"},
         {"name": "Internet", "ok": core.net.online, "detail": "online" if core.net.online else "offline, fitur lokal tetap jalan", "help": ""},
         {"name": "Kartu grafis", "ok": g is not None,
-         "detail": f"{g['name']}, VRAM {g['used_gb']} dari {g['total_gb']} GB" if g else "NVIDIA tidak terdeteksi, memakai CPU", "help": ""},
+         "detail": f"{g['name']}, VRAM {g['used_gb']} dari {g['total_gb']} GB" if g else "NVIDIA tidak terdeteksi, memakai CPU",
+         "help": "Memorinya sempit, jadi modelnya memakai pengaturan hemat. Tutup game atau emulator lalu buka ulang VIRA supaya lebih cepat." if g and brain.fit else ""},
     ]
     return {
         "version": __version__, "items": items, "timings": core.timings,

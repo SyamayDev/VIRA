@@ -1,17 +1,18 @@
-import { app, BrowserWindow, globalShortcut, ipcMain, Menu, nativeImage, net, protocol, screen, session, shell, Tray } from "electron";
+import { app, BrowserWindow, dialog, globalShortcut, ipcMain, Menu, nativeImage, net, protocol, screen, session, shell, Tray } from "electron";
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join, normalize, resolve, sep } from "node:path";
 import { pathToFileURL } from "node:url";
 import { Autostart, type Startup } from "./autostart";
+import { Characters } from "./characters";
 import { CoreProcess } from "./core-process";
 import { hold, type Place, settle } from "./place";
-import { portrait, savePortrait } from "./portrait";
 
 const DEV = process.env.ELECTRON_RENDERER_URL ?? "";
 const ROOT = findRoot();
 const DATA = process.env.VIRA_DATA || join(ROOT, "data");
 const RENDERER = join(__dirname, "..", "renderer");
 const VRM = join(process.env.VIRA_MODELS || join(ROOT, "models"), "vrm");
+const OWN = join(DATA, "karakter");
 const WIDTH = 860;
 const HEIGHT = 780;
 
@@ -35,7 +36,8 @@ let companion: BrowserWindow | null = null;
 let settings: BrowserWindow | null = null;
 let tray: Tray | null = null;
 let quitting = false;
-let mirror = { mode: "normal", muted: false, onTop: true, talk: "Control+Alt+V", toggle: "Control+Alt+H", login: false, scale: 1 };
+let mirror = { name: "VIRA", mode: "normal", muted: false, onTop: true, talk: "Control+Alt+V", toggle: "Control+Alt+H", login: false, scale: 1 };
+const characters = new Characters(VRM, OWN, (path) => shell.trashItem(path));
 const core = new CoreProcess(ROOT, () => broadcast("core", coreState()), DEV);
 
 const coreState = () => ({ info: core.info, problem: core.problem });
@@ -49,14 +51,17 @@ const CSP = [
   "base-uri 'none'", "form-action 'none'", "frame-ancestors 'none'",
 ].join("; ");
 
-/** app://vira/... untuk halaman dan app://vira/vrm/... untuk model karakter. Path di luar kedua folder itu ditolak. */
+/**
+ * app://vira/... untuk halaman, /vrm/ untuk karakter bawaan, /karakter/ untuk karakter milik pengguna, dan /coba/ untuk berkas
+ * yang sedang dilihat dulu sebelum ditambahkan. Path di luar folder itu ditolak.
+ */
 function serve(): void {
   protocol.handle("app", async (req) => {
     const url = new URL(req.url);
     const path = decodeURIComponent(url.pathname);
-    const [base, rel] = path.startsWith("/vrm/") ? [VRM, path.slice(5)] : [RENDERER, path.slice(1)];
-    const file = normalize(join(base, rel));
-    if (url.host !== "vira" || !file.startsWith(base + sep) || !existsSync(file)) return new Response("Tidak ada", { status: 404 });
+    const [base, rel] = path.startsWith("/vrm/") ? [VRM, path.slice(5)] : path.startsWith("/karakter/") ? [OWN, path.slice(10)] : [RENDERER, path.slice(1)];
+    const file = path.startsWith("/coba/") ? characters.preview(path.slice(6)) : normalize(join(base, rel));
+    if (url.host !== "vira" || !file || !(path.startsWith("/coba/") || file.startsWith(normalize(base) + sep)) || !existsSync(file)) return new Response("Tidak ada", { status: 404 });
     const res = await net.fetch(pathToFileURL(file).toString());
     const headers = new Headers(res.headers);
     headers.set("Content-Security-Policy", CSP);
@@ -104,8 +109,12 @@ function put(p: Place): void {
   companion.setBounds({ x: p.x, y: p.y, ...size() });
   side = p.side;
   companion.webContents.send("side", side);
-  mkdirSync(DATA, { recursive: true });
-  writeFileSync(join(DATA, "window.json"), JSON.stringify({ ...p, scale: mirror.scale }));
+  try {
+    mkdirSync(DATA, { recursive: true });
+    writeFileSync(join(DATA, "window.json"), JSON.stringify({ ...p, scale: mirror.scale }));
+  } catch (e) {
+    console.error("Posisi VIRA tidak tersimpan", e); // disk penuh atau berkasnya sedang dikunci
+  }
 }
 
 /** Menjemput VIRA kalau ia berada di luar layar. Dipanggil setiap kali VIRA ditampilkan. */
@@ -126,6 +135,8 @@ function createCompanion(): void {
     skipTaskbar: true, alwaysOnTop: true, show: false, backgroundColor: "#00000000", icon: join(__dirname, "../../resources/icon.ico"), webPreferences: { ...web, zoomFactor: mirror.scale },
   });
   companion = w;
+  w.webContents.setZoomMode("isolated"); // tanpa ini, membesarkan VIRA ikut membesarkan jendela pengaturan
+  w.webContents.on("dom-ready", () => w.webContents.setZoomFactor(mirror.scale));
   w.setAlwaysOnTop(true, "floating");
   w.setIgnoreMouseEvents(true, { forward: true });
   lockDown(w);
@@ -156,6 +167,7 @@ function openSettings(tab = ""): void {
     icon: join(__dirname, "../../resources/icon.ico"), webPreferences: web,
   });
   settings = w;
+  w.webContents.setZoomMode("isolated");
   lockDown(w);
   w.once("ready-to-show", () => w.show());
   w.on("closed", () => (settings = null));
@@ -175,13 +187,13 @@ function buildTray(): void {
   if (!tray) {
     const icon = nativeImage.createFromPath(join(__dirname, "../../resources/icon.ico"));
     tray = new Tray(icon.isEmpty() ? nativeImage.createEmpty() : icon);
-    tray.setToolTip("VIRA");
     tray.on("click", toggleVisible);
   }
+  tray.setToolTip(mirror.name === "VIRA" ? "VIRA" : `${mirror.name} (VIRA)`);
   const mode = (value: string) => () => act("mode", mirror.mode === value ? "normal" : value);
   tray.setContextMenu(Menu.buildFromTemplate([
-    { label: companion?.isVisible() ? "Sembunyikan VIRA" : "Tampilkan VIRA", click: toggleVisible },
-    { label: "Bicara dengan VIRA", accelerator: mirror.talk, registerAccelerator: false, click: () => act("talk") },
+    { label: companion?.isVisible() ? `Sembunyikan ${mirror.name}` : `Tampilkan ${mirror.name}`, click: toggleVisible },
+    { label: `Bicara dengan ${mirror.name}`, accelerator: mirror.talk, registerAccelerator: false, click: () => act("talk") },
     { label: "Buka obrolan", click: () => (reveal(), act("chat")) },
     { type: "separator" },
     { label: "Mode fokus", type: "checkbox", checked: mirror.mode === "focus", click: mode("focus") },
@@ -201,7 +213,12 @@ function resetPlace(): void {
   buildTray();
 }
 
+let bound = "";
 function shortcuts(): void {
+  // Sekali untuk setiap pilihan, supaya pesan bentrok tidak muncul lagi setiap kali pengaturan lain diubah.
+  const keys = `${mirror.talk}|${mirror.toggle}`;
+  if (keys === bound) return;
+  bound = keys;
   globalShortcut.unregisterAll();
   const failed: string[] = [];
   const bind = (keys: string, fn: () => void) => {
@@ -215,6 +232,9 @@ function shortcuts(): void {
   bind(mirror.toggle, toggleVisible);
   if (failed.length) act("notice", `Pintasan ${failed.join(" dan ")} dipakai program lain. Ganti di Pengaturan.`);
 }
+
+/** Situs yang boleh dibuka dari Pengaturan. Halaman hanya menyebut namanya, bukan alamatnya. */
+const SITES: Record<string, string> = { studio: "https://vroid.com/en/studio", hub: "https://hub.vroid.com/en", ollama: "https://ollama.com/download", models: "https://ollama.com/library" };
 
 /** Pesan dari halaman hanya diterima kalau pengirimnya memang jendela VIRA. */
 const STARTUP = join(app.getPath("appData"), "Microsoft", "Windows", "Start Menu", "Programs", "Startup");
@@ -249,10 +269,20 @@ function registerIpc(): void {
   handle("core", () => coreState());
   handle("side", () => side);
   handle("reset-place", () => resetPlace());
-  const models = () => (existsSync(VRM) ? readdirSync(VRM).filter((f) => f.toLowerCase().endsWith(".vrm")) : []);
-  handle("models", models);
-  handle("portrait", (_w, name: string) => (models().includes(name) ? portrait(join(VRM, name)) : null));
-  handle("save-portrait", (w, v: { model: string; photo: string }) => w === companion && models().includes(v?.model) && savePortrait(join(VRM, v.model), v.photo));
+  handle("models", () => characters.list());
+  handle("portrait", (_w, id: string) => characters.photo(id));
+  handle("save-portrait", (w, v: { model: string; photo: string }) => w === companion && characters.savePhoto(v?.model, v?.photo));
+  handle("character-pick", async (w) => {
+    if (w !== settings) return null;
+    const r = await dialog.showOpenDialog(w, { title: "Pilih karakter", buttonLabel: "Pilih", properties: ["openFile"], filters: [{ name: "Karakter VRM", extensions: ["vrm"] }, { name: "Semua berkas", extensions: ["*"] }] });
+    return r.canceled || !r.filePaths[0] ? null : characters.open(r.filePaths[0]);
+  });
+  handle("character-open", (w, path: string) => (w === settings ? characters.open(path) : null));
+  handle("character-cancel", (w) => w === settings && characters.cancel());
+  handle("character-add", (w, v: { token: string; name: string; photo: string }) => (w === settings ? characters.add(v?.token, v?.name, v?.photo) : null));
+  handle("character-rename", (w, v: { id: string; name: string }) => (w === settings ? characters.rename(v?.id, v?.name) : null));
+  handle("character-remove", (w, id: string) => (w === settings ? characters.remove(id) : null));
+  handle("open-site", (_w, name: string) => (SITES[name] ? shell.openExternal(SITES[name]) : undefined));
   handle("click-through", (w, on: boolean) => w === companion && w.setIgnoreMouseEvents(on === true, { forward: true }));
   handle("drag", (w, on: boolean) => {
     if (w !== companion) return;
@@ -289,7 +319,7 @@ function registerIpc(): void {
   handle("quit", () => app.quit());
   handle("sync", (_w, s: any) => {
     const next = {
-      mode: String(s?.companion?.mode ?? "normal"), muted: !!s?.speech?.muted, onTop: s?.window?.always_on_top !== false,
+      name: String(s?.companion?.name || "VIRA").slice(0, 24), mode: String(s?.companion?.mode ?? "normal"), muted: !!s?.speech?.muted, onTop: s?.window?.always_on_top !== false,
       talk: String(s?.window?.hotkey_talk ?? ""), toggle: String(s?.window?.hotkey_toggle ?? ""), login: !!s?.window?.launch_on_login,
       scale: Math.min(2, Math.max(0.5, Number(s?.avatar?.scale) || 1)),
     };
@@ -302,7 +332,7 @@ function registerIpc(): void {
       companion.webContents.setZoomFactor(next.scale);
       put(settle({ x: side === "right" ? b.x + b.width - width : b.x, y: b.y + b.height - height, side }, size(), next.scale, screen.getDisplayMatching(b).workArea));
     }
-    if (next.talk !== old.talk || next.toggle !== old.toggle || !globalShortcut.isRegistered(next.talk)) shortcuts();
+    shortcuts();
     // Baru berlaku setelah panduan awal selesai, jadi pengguna sudah melihat pilihannya. Uji otomatis memakai VIRA_DATA dan tidak menyentuh Windows.
     if (app.isPackaged && s?.user?.onboarded && !process.env.VIRA_DATA) {
       const before = startup;

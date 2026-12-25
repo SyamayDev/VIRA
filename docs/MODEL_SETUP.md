@@ -9,10 +9,11 @@ Semua model berjalan di laptop. Angka di halaman ini diukur pada 23 Desember 202
 | Pendengaran | Whisper large-v3-turbo (faster-whisper) | 1,6 GB | GPU, pindah ke CPU kalau VRAM sempit | MIT |
 | Suara | Libra-TTS, suara bawaan Mayla | 0,9 GB (unduhannya 1,8 GB) | CPU | Apache-2.0 |
 | Suara cadangan | Supertonic 3, suara F2 | 0,4 GB | CPU | OpenRAIL-M |
+| Suara dari rekaman (diunduh hanya kalau dipakai) | Chatterbox Turbo dan HT-Demucs | 1,5 GB (unduhannya 0,85 GB) | CPU | MIT |
 | Pembuat gambar | FLUX.2 klein 4B lewat stable-diffusion.cpp | 5,1 GB | GPU | Apache-2.0 |
 | Karakter | 23 model VRM | 345 MB | GPU | per model, lihat [daftar lisensi](../assets/licenses/README.md) |
 
-`scripts\setup.ps1` mengunduh semuanya. Daftar alamat dan checksum ada di [assets/models.json](../assets/models.json). Unduhan yang terputus dilanjutkan dengan menjalankan skrip itu lagi, atau hanya sebagian:
+`scripts\setup.ps1` mengunduh semuanya, kecuali otak dan suara dari rekaman yang diunduh dari dalam VIRA saat dipilih. Daftar alamat dan checksum ada di [assets/models.json](../assets/models.json). Unduhan yang terputus dilanjutkan dengan menjalankan skrip itu lagi, atau hanya sebagian:
 
 ```powershell
 .venv\Scripts\python.exe scripts\download_models.py karakter suara tts stt gambar
@@ -30,6 +31,18 @@ Semua model berjalan di laptop. Angka di halaman ini diukur pada 23 Desember 202
 
 Setelah gambar selesai, otak dan pendengaran dimuat lagi secara otomatis. Percakapan pertama sesudahnya butuh sekitar 10 detik lebih lama.
 
+### Saat kartu grafisnya dipakai program lain
+
+Kalau sisa VRAM kurang dari sekitar 0,6 GB, Windows memindahkan isi kartu grafis bolak-balik ke RAM. Dengan emulator Android terbuka (diukur 25 Desember 2026), `gemma4:12b` hanya membaca 105 token per detik, padahal biasanya 1.700. Karena itu VIRA melihat sisa VRAM sebelum memuat model, lalu memilih pengaturan yang muat:
+
+| Sisa VRAM untuk `gemma4:12b` | Yang dilakukan VIRA | Membaca | Menulis |
+|---|---|---|---|
+| 10 GB ke atas | pengaturan biasa | 1.670 token per detik | 69 token per detik |
+| 9,4 sampai 10 GB | tanpa model penebak kata, hemat 0,6 GB | 1.720 | 49 |
+| di bawah itu | beberapa lapisan dihitung prosesor, dengan inti yang dibatasi supaya suara VIRA tidak terputus | 1.410 | 17 sampai 33 |
+
+Kalau program lain baru dibuka belakangan, VIRA memeriksanya lagi sebelum menjawab dan memuat ulang modelnya kalau perlu, sekitar 10 detik. Kebutuhan tiap model tercatat di `services/core/vira_core/vram.py`.
+
 Saat VIRA hanya berdiri di layar, prosesor terpakai sekitar 1%, GPU sekitar 5%, dan RAM sekitar 3,5 GB di luar Ollama. Dari dibuka sampai siap butuh sekitar 16 detik kalau otaknya sudah dimuat, dan lebih lama kalau belum.
 
 ## Otak
@@ -45,14 +58,30 @@ Dua model dibandingkan dengan percakapan dan permintaan yang sama (`tests/live/c
 
 Gemma 4 dipilih karena bahasanya. Kekurangannya: Gemma kadang mengulang blok pikiran kosong tanpa henti sehingga jawabannya tidak keluar. VIRA mengenali putaran itu lalu mengulang dengan jawaban yang sudah dibuka, biasanya hanya menambah sekitar setengah detik (`services/core/vira_core/llm.py`).
 
-`scripts\setup.ps1` memilih otak dari VRAM: 12 GB ke atas memakai `gemma4:12b`, 8 GB ke atas `qwen3.5:9b`, dan di bawahnya `qwen3.5:4b`. VIRA otomatis memakai yang sudah terpasang kalau pilihan utamanya belum ada.
+### Memilih model AI
 
-Cara mengganti otak:
+Di panduan awal dan di Pengaturan, bagian Otak, ada menu pilihan model. VIRA membaca VRAM, RAM, dan ruang kosong, lalu menandai satu yang paling cocok:
 
-1. Unduh modelnya, misalnya `ollama pull qwen3.5:9b`.
-2. Buka Pengaturan, bagian Otak, lalu tulis nama modelnya.
+| Model | Unduhan | Untuk laptop | Hasil uji |
+|---|---|---|---|
+| `gemma4:12b` | 7,7 GB | VRAM 10 GB ke atas | paling luwes dan paling bisa diandalkan |
+| `qwen3.5:9b` | 6,6 GB | VRAM 8 GB | pintar, bahasanya lebih kaku |
+| `gemma4:e4b` | 6,6 GB | VRAM 8 GB. Yang masuk kartu grafis hanya sekitar 5 GB, jadi lebih lega kalau sambil main game | ramah, memakai alat, dan membaca gambar |
+| `qwen3.5:4b` | 3,3 GB | VRAM 4 sampai 6 GB, atau RAM 16 GB | menjawab, memakai alat, dan membaca gambar. Kadang salah fokus |
+| `qwen3.5:2b` | 2,7 GB | tanpa kartu grafis | menjawab, memakai alat, dan membaca gambar. Jawabannya sederhana dan kadang berulang |
 
-Model penggantinya harus mendukung pemakaian alat (tools). Untuk pemahaman layar, modelnya juga harus bisa melihat gambar (vision). Layanan lain yang kompatibel dengan API OpenAI juga bisa dipakai, tapi isi percakapan akan dikirim ke layanan itu. Fitur ini mati secara bawaan.
+Model lain yang sudah ada di Ollama ikut muncul di menu, dan **Model lain dari Ollama** menerima nama apa saja dari [ollama.com/library](https://ollama.com/library). Setiap kali diganti, VIRA mencoba model itu sungguhan dan menampilkan hasilnya: kecepatannya, bisa tidaknya memakai alat, dan bisa tidaknya melihat gambar. Yang juga ditangani:
+
+- Setelah mengunduh, VIRA mencocokkan sidik jari berkasnya. Bagian yang rusak, misalnya karena laptop mati mendadak, dibuang lalu diunduh ulang.
+- Model tanpa kemampuan memakai alat tetap bisa mengobrol. VIRA bilang terus terang bahwa ia tidak bisa mengerjakan tugas laptop dengan model itu.
+- Model yang menuliskan panggilan alatnya sebagai teks (misalnya `qwen2.5-coder:7b`) tetap dijalankan alatnya.
+- Model yang wajib berpikir dulu diberi jatah jawaban lebih panjang.
+- Model kecil yang menyalin jawabannya sendiri diminta menjawab ulang sebelum jawabannya terdengar.
+- Model yang hanya untuk pencarian teks tidak ditawarkan.
+
+Kecepatan di laptop yang lebih kecil dari laptop uji belum diukur, jadi tanda "lancar" dan "lambat" di menu adalah perkiraan dari ukuran model.
+
+Layanan online yang kompatibel dengan API OpenAI juga bisa dipakai, tapi isi percakapan akan dikirim ke layanan itu. Fitur ini mati secara bawaan.
 
 ## Suara
 
@@ -91,9 +120,28 @@ Kalau Libra gagal, VIRA pindah ke Supertonic. Suara Edge Gadis mengirim teks yan
 
 VoxCPM2 juga mendukung bahasa Indonesia, tapi butuh sekitar 8 GB VRAM. Karena tidak muat bersama otak di 12 GB, model itu tidak dipasang dan tidak ikut diuji.
 
+## Suara dari rekaman
+
+VIRA mempelajari suara dari contoh rekaman tanpa melatih model baru, dan semuanya di laptop:
+
+1. HT-Demucs memisahkan suara orang dari musik, kalau ada musiknya.
+2. Bagian yang paling jernih dipilih sendiri, sekitar 7 sampai 10 detik. Bagian lain bisa dipilih lewat gelombang suaranya.
+3. Saat bicara, Libra mengucapkan kalimatnya dalam bahasa Indonesia, lalu Chatterbox Turbo mengucapkan ulang bunyi yang sama dengan warna suara dari contohnya.
+
+Diukur dengan suara buatan sendiri. Kemiripan dinilai dua penilai suara yang berbeda, dan 1 berarti sama persis:
+
+| Contoh | Kemiripan | Kejelasan |
+|---|---|---|
+| Sebelum diubah | 0,30 dan 0,16 | 0,95 |
+| Rekaman bersih | 0,77 dan 0,64 | 0,94 |
+| Bermusik pelan, sesudah dipisahkan | 0,64 dan 0,57 | |
+| Bermusik keras, sesudah dipisahkan | 0,63 dan 0,54 | |
+
+Suara pertama terdengar 1 sampai 3 detik lebih lambat daripada suara bawaan. Dengan emulator Android terbuka, suaranya baru mulai 5 sampai 7 detik setelah kamu bertanya, tetapi tidak terputus. Setiap kali bicara, yang dibaca ulang hanya 3 detik dari contohnya: sepertiga lebih cepat daripada 7 detik, dan kemiripannya hampir sama (0,87 dibanding 0,88 pada empat suara). Logat dan gaya bicara khas dari contohnya tidak ikut ditiru, hanya warna suaranya. Rekaman aslinya tidak disimpan.
+
 ## Pendengaran
 
-Whisper di GPU mengenali kalimat pendek dalam 0,2 sampai 0,3 detik. Di CPU sekitar 6,6 detik. VIRA memilih GPU kalau VRAM bebasnya cukup. Pustaka CUDA yang dibutuhkan diambil dari Ollama yang sudah terpasang, jadi CUDA Toolkit tidak perlu dipasang.
+Whisper di GPU mengenali kalimat pendek dalam 0,2 sampai 0,3 detik. Di CPU sekitar 6,6 detik. VIRA memilih GPU kalau VRAM bebasnya cukup. Pustaka CUDA yang dibutuhkan disalin sekali dari Ollama yang sudah terpasang ke `bin/cuda` (0,8 GB), jadi CUDA Toolkit tidak perlu dipasang. VIRA memakai salinan itu dan tidak pernah memegang berkas milik Ollama, supaya Ollama tetap bisa memperbarui dirinya.
 
 ## Pembuat gambar
 
@@ -101,4 +149,4 @@ Gambar 1216 x 832 butuh sekitar 23 detik, atau sekitar 45 detik dihitung dari pe
 
 ## Karakter
 
-Pilih karakter di Pengaturan, bagian Karakter. Untuk menambah karakter sendiri, taruh berkas `.vrm` di folder `models\vrm`. Pastikan lisensinya mengizinkan pemakaian itu. VIRA memotret wajahnya sendiri saat karakter itu pertama kali tampil, lalu menyimpannya sebagai `.jpg` di folder yang sama.
+Pilih karakter di Pengaturan, bagian Karakter. Untuk memakai karakter sendiri, klik **Tambah** atau seret berkas `.vrm` ke jendela itu. VIRA memeriksa berkasnya, menampilkan pembuat dan izinnya, lalu memperlihatkan karakternya dulu sebelum disimpan. Berkasnya disalin ke `data\karakter`, dan berkas aslinya tidak disentuh.

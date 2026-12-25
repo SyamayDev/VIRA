@@ -27,7 +27,9 @@ Gratis. Untuk Windows 11. Berkas zip-nya kecil, model AI-nya diunduh saat pemasa
 - **Jalan tanpa internet.** Otak, pendengaran, suara, dan pembuat gambarnya ada di laptopmu.
 - **Menjaga rahasia.** Percakapan tidak dikirim ke mana-mana. Mikrofon mati sampai kamu menekannya.
 - **Selalu minta izin.** Menghapus, menimpa, dan menjalankan perintah menunggu tombol **Ya, lanjutkan**.
-- **23 karakter** dan beberapa pilihan suara, bisa diganti di Pengaturan.
+- **Jadikan milikmu.** Beri nama sendiri, pilih dari 23 karakter atau masukkan karakter 3D `.vrm` buatanmu.
+- **Suara sendiri.** Beri rekaman suaramu, dan VIRA belajar bicara bahasa Indonesia dengan suara itu. Semuanya diproses di laptopmu.
+- **Pilih model AI-nya.** VIRA membaca spesifikasi laptopmu dan menandai model yang paling cocok.
 
 ## Laptop yang dibutuhkan
 
@@ -39,7 +41,7 @@ Gratis. Untuk Windows 11. Berkas zip-nya kecil, model AI-nya diunduh saat pemasa
 | Ruang kosong | 12 GB | 25 GB |
 | Internet | hanya saat memasang, sekitar 8 sampai 18 GB | |
 
-VIRA dikembangkan dan diuji di laptop dengan RTX 5070 Ti 12 GB dan RAM 32 GB. Di laptop yang lebih kecil, pemasangnya memilih otak yang lebih ringan, tetapi kecepatannya belum diukur.
+VIRA dikembangkan dan diuji di laptop dengan RTX 5070 Ti 12 GB dan RAM 32 GB. Untuk laptop yang lebih kecil ada model AI yang lebih ringan, tetapi kecepatannya di sana belum diukur.
 
 ## Cara memasang
 
@@ -48,7 +50,8 @@ VIRA dikembangkan dan diuji di laptop dengan RTX 5070 Ti 12 GB dan RAM 32 GB. Di
 3. Buka folder hasilnya, lalu klik dua kali **Pasang VIRA.bat**.
 4. Pemasang memeriksa laptopmu dan menampilkan apa saja yang akan diunduh. Ketik `Y` untuk lanjut.
 5. Tunggu sampai muncul **Selesai**. Kalau internet terputus, jalankan `Pasang VIRA.bat` lagi. Unduhannya dilanjutkan.
-6. Buka VIRA lewat pintasan di desktop. VIRA akan menanyakan nama panggilanmu, suara, dan izin. Jawaban pertama setelah laptop menyala bisa makan satu sampai dua menit karena otaknya sedang dimuat, sesudah itu jauh lebih cepat.
+6. Buka VIRA lewat pintasan di desktop. Panduan awalnya mengajakmu memilih nama, karakter, suara, model AI, dan mikrofon.
+7. Model AI diunduh di langkah itu, 3 sampai 8 GB. Sambil menunggu, panduannya bisa dilanjutkan. Setelah laptop menyala, VIRA butuh sampai satu dua menit untuk siap, sesudah itu jawabannya cepat.
 
 **Windows menampilkan peringatan biru?** Itu wajar untuk program baru dari pembuat perorangan, karena berkasnya belum memakai sertifikat berbayar. Kalau kamu percaya dan mengunduhnya dari halaman ini, klik **More info**, lalu **Run anyway**. Semua isinya bisa dibaca dulu di halaman ini. Kalau ragu, tidak usah dilanjutkan.
 
@@ -64,6 +67,13 @@ VIRA dikembangkan dan diuji di laptop dengan RTX 5070 Ti 12 GB dan RAM 32 GB. Di
 | Pengaturan, mode fokus, dan keluar | Klik kanan ikon VIRA di pojok kanan bawah layar |
 
 Contoh yang bisa dicoba: "Cariin teknologi AI terbaru", "Di layarku ada error apa?", "Bikinin presentasi 5 slide tentang sejarah kopi", "Buatin gambar rumah modern", "Ingetin aku 10 menit lagi", "Ingat ya, aku suka kopi susu".
+
+## Karakter dan suara sendiri
+
+- **Karakter:** Pengaturan, bagian Karakter, lalu **Tambah** atau seret berkas `.vrm`. Belum punya? Buat gratis di [VRoid Studio](https://vroid.com/en/studio).
+- **Suara:** Pengaturan, bagian Suara, lalu **Tambah dari rekaman**. Paling bagus satu orang bicara dengan jelas selama 10 detik sampai 1 menit. Pertama kali dipakai, VIRA mengunduh alat bantunya sekitar 850 MB.
+
+Pakai hanya karakter dan suara milikmu, atau yang izinnya kamu punya. Jangan memakai suara orang lain untuk menipu atau mengaku sebagai orang itu.
 
 ## Kalau ada masalah
 
@@ -85,7 +95,7 @@ powershell -ExecutionPolicy Bypass -File scripts\diagnose.ps1
 |---|---|
 | Otak | Gemma 4 atau Qwen 3.5, lewat Ollama |
 | Telinga | Whisper large-v3-turbo |
-| Suara | Libra-TTS, cadangannya Supertonic 3 |
+| Suara | Libra-TTS, cadangannya Supertonic 3. Suara dari rekaman memakai Chatterbox Turbo dan HT-Demucs |
 | Tubuh | VRM dan three.js di dalam Electron |
 | Gambar | FLUX.2 klein lewat stable-diffusion.cpp |
 | Tangan | layanan Python dengan puluhan alat untuk Windows |

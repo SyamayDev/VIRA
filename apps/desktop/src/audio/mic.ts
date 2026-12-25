@@ -54,7 +54,8 @@ export class Mic {
     const stream = await navigator.mediaDevices.getUserMedia({
       audio: { deviceId: device.id === "default" ? undefined : { exact: device.id }, echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1 },
     });
-    const ctx = new AudioContext({ sampleRate: 16000 });
+    // Tanpa pengeras suara, supaya mendengar tetap bisa saat pengerasnya dicabut atau bermasalah.
+    const ctx = new AudioContext({ sampleRate: 16000, sinkId: { type: "none" } } as AudioContextOptions);
     const drop = () => {
       stream.getTracks().forEach((t) => t.stop());
       void ctx.close();

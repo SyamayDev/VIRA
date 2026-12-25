@@ -1,12 +1,13 @@
 import { VRMLoaderPlugin, VRMUtils, type VRM, type VRMHumanBoneName } from "@pixiv/three-vrm";
 import {
-  AmbientLight, Box3, DirectionalLight, Euler as ThreeEuler, MathUtils, Object3D, PerspectiveCamera, Quaternion, Scene, SRGBColorSpace, Vector3, WebGLRenderer,
+  AmbientLight, DirectionalLight, Euler as ThreeEuler, Group, MathUtils, Object3D, PerspectiveCamera, Quaternion, Scene, SRGBColorSpace, Vector3, WebGLRenderer,
 } from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import {
   ACTIVITY, addPose, type Activity, type Arms2, BEATS, dancePose, EMOTIONS, type Emotion, type Euler, fingers, type Gesture, GESTURES, idlePose, type Pose, REST, SOFT_BEATS, spring, STANCES, talkPose, weightShift,
 } from "./motion";
 import { type Arms, curl, mirror, type Side, solveAll } from "./arms";
+import { type Bounds, measure, slim } from "./fit";
 
 export interface Mouth { aa: number; ih: number; ou: number; ee: number; oh: number; level: number }
 export interface AvatarOptions { fps: number; framing: "half" | "full"; lookAtCursor: boolean; reduceMotion: boolean }
@@ -23,6 +24,10 @@ export class Avatar {
   private camera = new PerspectiveCamera(20, 1, 0.1, 20);
   private gaze = new Object3D();
   private vrm: VRM | null = null;
+  /** Pembungkus karakter: menyamakan ukuran dan letak karakter yang dibuat dengan satuan atau titik tengah yang tidak biasa. */
+  private holder = new Group();
+  private jaw: Object3D | null = null;
+  private lids: string[] = ["blink"];
   private pose = new Map<string, Euler>();
   private speed = new Map<string, Euler>();
   private arms: Arms | null = null;
@@ -69,7 +74,7 @@ export class Avatar {
     key.position.set(0.6, 1.6, 2.2);
     const rim = new DirectionalLight(0xc7a8ff, 0.7);
     rim.position.set(-1.4, 1.2, -1.2);
-    this.scene.add(key, rim, new AmbientLight(0xffffff, 0.95), this.gaze);
+    this.scene.add(key, rim, new AmbientLight(0xffffff, 0.95), this.gaze, this.holder);
     this.resize();
     this.raf = requestAnimationFrame(this.tick);
   }
@@ -86,17 +91,44 @@ export class Avatar {
     VRMUtils.combineSkeletons(gltf.scene);
     VRMUtils.rotateVRM0(vrm);
     vrm.scene.traverse((o) => (o.frustumCulled = false));
+    await slim(vrm.scene);
+    if (ticket !== this.loading) return VRMUtils.deepDispose(vrm.scene);
     this.removeModel();
     this.vrm = vrm;
-    if (vrm.lookAt) vrm.lookAt.target = this.gaze;
-    this.pose.clear();
-    this.speed.clear();
-    this.scene.add(vrm.scene);
-    vrm.scene.updateMatrixWorld(true);
-    this.arms = this.reach(vrm);
-    this.frame();
-    this.update(1 / 60, true);
-    vrm.springBoneManager?.reset();
+    try {
+      if (vrm.lookAt) vrm.lookAt.target = this.gaze;
+      this.pose.clear();
+      this.speed.clear();
+      this.settle(vrm);
+      // Dada mengikuti badan tanpa berayun sendiri, supaya VIRA pantas dipakai siapa saja. Rambut dan baju tetap bergerak.
+      for (const j of [...(vrm.springBoneManager?.joints ?? [])]) if (/bust|breast/i.test(j.bone.name)) vrm.springBoneManager!.deleteJoint(j);
+      this.arms = this.reach(vrm);
+      const has = (n: string) => !!vrm.expressionManager?.getExpression(n);
+      this.lids = has("blink") || !(has("blinkLeft") && has("blinkRight")) ? ["blink"] : ["blinkLeft", "blinkRight"];
+      this.jaw = has("aa") ? null : vrm.humanoid.getNormalizedBoneNode("jaw");
+      this.frame();
+      this.update(1 / 60, true);
+      vrm.springBoneManager?.reset();
+    } catch (e) {
+      this.removeModel(); // karakter yang setengah jadi akan gagal lagi di setiap gambar
+      throw e;
+    }
+  }
+
+  /** Ukuran yang wajar dibiarkan. Karakter raksasa atau sangat kecil disamakan, dan yang berdiri di pinggir digeser ke tengah. */
+  private settle(vrm: VRM): void {
+    this.holder.scale.setScalar(1);
+    this.holder.position.set(0, 0, 0);
+    this.holder.add(vrm.scene);
+    this.holder.updateMatrixWorld(true);
+    const tall = measure(vrm).tall;
+    if (tall < 0.55 || tall > 2.6) this.holder.scale.setScalar(1.5 / tall);
+    this.holder.updateMatrixWorld(true);
+    const hips = vrm.humanoid.getNormalizedBoneNode("hips")!.getWorldPosition(new Vector3());
+    if (Math.abs(hips.x) > 0.03) this.holder.position.x = -hips.x;
+    if (Math.abs(hips.z) > 0.2) this.holder.position.z = -hips.z;
+    this.holder.updateMatrixWorld(true);
+    this.bounds = measure(vrm);
   }
 
   /** Sudut lengan untuk tubuh karakter ini. Dihitung sekali saat model dimuat, dari posisi tulangnya sebelum digerakkan. */
@@ -122,9 +154,10 @@ export class Avatar {
 
   private removeModel(): void {
     if (!this.vrm) return;
-    this.scene.remove(this.vrm.scene);
+    this.holder.remove(this.vrm.scene);
     VRMUtils.deepDispose(this.vrm.scene);
     this.vrm = null;
+    this.jaw = null;
   }
 
   get ready(): boolean {
@@ -188,22 +221,16 @@ export class Avatar {
     this.frame();
   }
 
-  private box = new Box3();
-  private sized: VRM | null = null;
+  private bounds: Bounds = { crown: 1.6, floor: 0, tall: 1.6 };
 
   private frame(): void {
     if (!this.vrm) return;
-    // Dihitung sampai ke titik kulitnya sekali saja per karakter, karena kotak kasar sering jauh lebih tinggi dari rambutnya.
-    if (this.sized !== this.vrm) {
-      this.sized = this.vrm;
-      this.box.setFromObject(this.vrm.scene, true);
-    }
-    const box = this.box;
+    const { crown, floor } = this.bounds;
     const head = this.vrm.humanoid.getNormalizedBoneNode("head")!.getWorldPosition(new Vector3());
     const hips = this.vrm.humanoid.getNormalizedBoneNode("hips")!.getWorldPosition(new Vector3());
     this.eye = head.y + 0.06;
-    const top = Math.max(box.max.y, head.y + 0.2) + 0.05;
-    const bottom = this.options.framing === "full" ? box.min.y - 0.02 : hips.y - (hips.y - box.min.y) * 0.34;
+    const top = Math.max(crown, head.y + 0.2) + 0.05;
+    const bottom = this.options.framing === "full" ? floor - 0.02 : hips.y - (hips.y - floor) * 0.34;
     const height = top - bottom;
     const distance = height / 2 / Math.tan(MathUtils.degToRad(this.camera.fov / 2));
     this.distance = distance;
@@ -234,7 +261,7 @@ export class Avatar {
   portrait(): string | null {
     const head = this.vrm?.humanoid.getNormalizedBoneNode("head")?.getWorldPosition(new Vector3());
     if (!head) return null;
-    const top = Math.min(Math.max(this.box.max.y, head.y + 0.22), head.y + 0.4) + 0.03;
+    const top = Math.min(Math.max(this.bounds.crown, head.y + 0.22), head.y + 0.4) + 0.03;
     const bottom = head.y - 0.26;
     const { position } = this.camera;
     const old = position.clone();
@@ -365,8 +392,10 @@ export class Avatar {
       const node = vrm.humanoid.getNormalizedBoneNode(bone as VRMHumanBoneName);
       node?.quaternion.copy(this.quat(x ? [now[0] + x[0], now[1] + x[1], now[2] + x[2]] : now));
     }
-    vrm.scene.position.x = (this.pose.get("hips")?.[2] ?? 0) * 0.18;
-    vrm.scene.position.y = lift + Math.sin(t * 1.65) * 0.0015;
+    if (this.jaw) this.jaw.quaternion.copy(this.quat([Math.min(1, this.mouthNow.aa + this.mouthNow.oh * 0.8 + this.mouthNow.ee * 0.5) * 0.3, 0, 0]));
+    const unit = 1 / this.holder.scale.x; // geseran ditulis dalam meter, sebelum ukuran karakternya disamakan
+    vrm.scene.position.x = (this.pose.get("hips")?.[2] ?? 0) * 0.18 * unit;
+    vrm.scene.position.y = (lift + Math.sin(t * 1.65) * 0.0015) * unit;
     this.applyFace(dt, t, this.idleFace(t, mood.face));
     vrm.update(dt);
     if (snap) this.back = 1;
@@ -396,6 +425,8 @@ export class Avatar {
   }
 
   private applyFace(dt: number, t: number, target: Record<string, number>): void {
+    const mn = this.mouthNow;
+    for (const v of ["aa", "ih", "ou", "ee", "oh"] as const) mn[v] += (this.mouth[v] - mn[v]) * (1 - Math.exp(-dt * 24));
     const m = this.vrm!.expressionManager;
     if (!m) return;
     const damp = (key: string, goal: number, speed: number) => {
@@ -410,11 +441,7 @@ export class Avatar {
       const talking = this.mouth.level > 0.05 ? 0.7 : 1;
       if (name) m.setValue(name, damp(f, (target[f] ?? 0) * talking, 6));
     }
-    const mn = this.mouthNow;
-    for (const v of ["aa", "ih", "ou", "ee", "oh"] as const) {
-      mn[v] += (this.mouth[v] - mn[v]) * (1 - Math.exp(-dt * 24));
-      m.setValue(v, mn[v]);
-    }
+    for (const v of ["aa", "ih", "ou", "ee", "oh"] as const) m.setValue(v, mn[v]);
     if (t > this.blink.next && this.blink.start < 0) this.blink.start = t;
     let lid = 0;
     if (this.blink.start >= 0) {
@@ -426,7 +453,8 @@ export class Avatar {
       }
     }
     const smiling = Math.min(1, (this.face.get("happy") ?? 0) * 1.1);
-    m.setValue("blink", Math.max(damp("blink", target.blink ?? 0, 4), lid * (1 - smiling * 0.9)));
+    const shut = Math.max(damp("blink", target.blink ?? 0, 4), lid * (1 - smiling * 0.9));
+    for (const l of this.lids) m.setValue(l, shut);
   }
 
   dispose(): void {
@@ -434,5 +462,6 @@ export class Avatar {
     this.loading++;
     this.removeModel();
     this.renderer.dispose();
+    this.renderer.forceContextLoss(); // supaya memori kartu grafisnya langsung kembali, tidak menunggu pembersihan otomatis
   }
 }

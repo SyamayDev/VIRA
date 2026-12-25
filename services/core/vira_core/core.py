@@ -17,12 +17,14 @@ from pathlib import Path
 import numpy as np
 from pydantic import ValidationError
 
-from . import companion, diagnostics, tools
+from . import companion, diagnostics, models, tools, vram
 from .activity import last_absence, power_events, words
 from .brain import FALLBACK_LINES, Brain, Callbacks, get_api_key, greeting_prompt, set_api_key
 from .companion import ProactivePolicy, State, StateMachine
 from .connectivity import Connectivity
+from .llm import LLMError, Ollama
 from .memory import Memory, SecretRefused
+from .mimic.studio import Studio
 from .settings import SettingsStore
 from .stt import RATE, Segmenter, Vad, Whisper, rms
 from .textnorm import SentenceSplitter, guess_emotion
@@ -32,9 +34,10 @@ log = logging.getLogger("vira.core")
 Lines = asyncio.Queue[tuple[str, str] | None]  # kalimat dan perasaannya, lalu None sebagai penutup
 PTT_PAUSE = 1.5  # detik hening setelah bicara, lalu tombol bicara selesai sendiri
 PTT_PATIENCE = 10.0  # detik menunggu ucapan pertama
+CHAT_OVER = 5 * 60  # detik tanpa obrolan, lalu obrolannya dianggap selesai dan boleh diringkas
 LONG_AWAY = 20 * 3600  # lebih lama dari semalam, jadi pantas ditanyakan
 DEAF = "Aku belum dengar suaramu. Coba lebih dekat ke mikrofon, atau cek mikrofonnya di Pengaturan, bagian Suara."
-_STOP = re.compile(r"^\W*(vira\W+)?((oke|ok|eh|udah|sudah|iya)\W+)*(stop|setop|berhenti|diam|cukup|udah|sudah|udahan)(\W+(dulu|ya|deh|aja|bicara|ngomong|vira))*\W*$", re.IGNORECASE)
+_STOP = re.compile(r"^\W*((oke|ok|eh|udah|sudah|iya)\W+)*(stop|setop|berhenti|diam|cukup|udah|sudah|udahan)(\W+(dulu|ya|deh|aja|bicara|ngomong))*\W*$", re.IGNORECASE)
 
 
 class Core:
@@ -44,6 +47,7 @@ class Core:
         self.net = Connectivity(lambda: self.store.value.control.network_mode)
         self.net.listeners.append(lambda online: self.emit("online", online=online))
         self.whisper = Whisper(self.store.value.speech.stt_device)
+        vram.booking = self.whisper.booking
         self.speaker = Speaker()
         self.sm = StateMachine(lambda s: self.emit("state", state=s.value))
         self.policy = ProactivePolicy(lambda: self.store.value.companion)
@@ -53,6 +57,9 @@ class Core:
         self.timings: dict[str, float] = {}
         self._task: asyncio.Task | None = None
         self._confirms: dict[str, asyncio.Future] = {}
+        self.puller = models.Puller(self.emit)
+        mimic = self.speaker.engines["tiru"]
+        self.studio = Studio(self.emit, mimic.changer, mimic.shelf, mimic.libra, self.whisper)
         self._previewing: asyncio.Task | None = None
         self._bg: set[asyncio.Task] = set()
         self._playing = False
@@ -62,13 +69,18 @@ class Core:
         self._spoke = False  # sudah ada ucapan sejak tombol bicara ditekan
         self._seg: Segmenter | None = None
         self._screen_ready: asyncio.Event = asyncio.Event()
-        self._last_turns = 0
+        self._summing: asyncio.Task | None = None
+        self._talked = 0.0  # terakhir kali pengguna mengajak bicara
         self._dancing = False
 
     # komunikasi
     def emit(self, type_: str, **data) -> None:
         if self.send:
             self.send({"type": type_, **data})
+
+    def attach(self, send: Callable[[dict], None]) -> None:
+        """Jendela karakter baru tersambung. Musik dilaporkan ulang, karena jendela yang baru belum tahu."""
+        self.send, self._dancing = send, False
 
     def spawn(self, coro) -> asyncio.Task:
         t = asyncio.create_task(coro)
@@ -103,7 +115,7 @@ class Core:
         if self.speaker.pick(s.engine, False):
             jobs.append(self.speaker.warm(s.engine, s.voice))
         if (await p.status())["status"] == "ready":
-            jobs.append(p.warm())
+            jobs.append(self.brain.rehearse())
         for r in await asyncio.gather(*jobs, return_exceptions=True):
             if isinstance(r, Exception):
                 log.warning("Pemanasan gagal: %s", type(r).__name__)
@@ -112,21 +124,42 @@ class Core:
 
     async def shutdown(self) -> None:
         await self.stop()
-        if self.store.value.privacy.summaries_enabled and self.store.value.privacy.memory_enabled:
-            try:
-                if text := await asyncio.wait_for(self.brain.summarize(), 15):
-                    self.memory.add_summary(text)
-            except Exception as e:
-                log.warning("Ringkasan dilewati: %s", type(e).__name__)
+        await self.studio.cancel()  # kalau tidak, program pengunduhnya tertinggal setelah VIRA ditutup
+        await self._summarize()
+        await self._release()
         for t in list(self._bg):
             t.cancel()
         self.memory.close()
+
+    async def _release(self) -> None:
+        """Kartu grafis langsung lega begitu VIRA ditutup. Tanpa ini, Ollama menahan modelnya sampai setengah jam kemudian."""
+        async def go() -> None:
+            await (await self.brain.local()).unload(wait=False)
+
+        try:
+            await asyncio.wait_for(go(), 5)
+        except Exception as e:
+            log.info("Model tidak sempat dilepas: %s", type(e).__name__)
+
+    async def _summarize(self) -> None:
+        """Hanya kalau pengguna mengizinkan. Dipanggil setelah obrolan sepi dan saat VIRA ditutup, karena laptop sering langsung dimatikan."""
+        p = self.store.value.privacy
+        if not (p.summaries_enabled and p.memory_enabled):
+            return
+        try:
+            if text := await asyncio.wait_for(self.brain.summarize(), 15):
+                self.memory.add_summary(text)
+                self.emit("memory_changed")
+        except Exception as e:
+            log.warning("Ringkasan dilewati: %s", type(e).__name__)
 
     # percakapan
     async def stop(self) -> None:
         for f in self._confirms.values():
             if not f.done():
                 f.set_result(False)
+        if self._previewing:
+            self._previewing.cancel()
         t, self._task = self._task, None
         if t and not t.done():
             t.cancel()
@@ -144,8 +177,11 @@ class Core:
         busy = self._playing or bool(self._task and not self._task.done())
         await self.stop()
         self.policy.user_activity()
-        if source == "voice" and busy and _STOP.match(text):  # "udah, cukup" saat VIRA bicara berarti minta diam
+        if source == "voice" and busy and wants_silence(text, self.store.value.companion.name):  # "udah, cukup" saat VIRA bicara berarti minta diam
             return
+        if self._summing:
+            self._summing.cancel()  # jawaban untuk pengguna didahulukan, ringkasannya dicoba lagi nanti
+        self._talked = time.monotonic()
         self.emit("user_message", text=text, source=source)
         self._task = self.spawn(self._turn(text, hidden=False))
 
@@ -202,10 +238,10 @@ class Core:
         """Membacakan kalimat satu per satu. Satu kalimat bisa datang dalam beberapa potongan suara yang disambung pemutarnya."""
         seq = 0
         while (item := await lines.get()) is not None:
-            if not enabled:
+            s = self.store.value.speech
+            if not enabled or s.muted:  # bisa saja baru dibisukan di tengah jawaban
                 continue
             line, mood = item
-            s = self.store.value.speech
             text = line
             try:
                 async for wav, seconds in self.speaker.stream(line, s.engine, s.voice, s.speed, self.net.online, mood, quick=seq == 0, sweet=s.sweetness):
@@ -256,7 +292,8 @@ class Core:
         if mode:
             log.info("Mikrofon dimatikan: %s%s", mode, ", dibatalkan" if cancel else "")
         if mode == "ptt" and not cancel and audio:
-            await self._heard(np.concatenate(audio), spoke=self._spoke)
+            # Dikerjakan di luar aliran pesan supaya tombol lain, misalnya berhenti, tetap dilayani.
+            self.spawn(self._heard(np.concatenate(audio), spoke=self._spoke))
 
     async def mic_audio(self, data: bytes) -> None:
         if not self._mic or len(data) % 2:
@@ -288,19 +325,13 @@ class Core:
             if kind == "start":
                 self._spoke = True
             else:
-                await self._ptt_done()
+                await self.mic_stop()
                 return
         if total > 60:
-            await self._ptt_done()
+            await self.mic_stop()
         elif total > PTT_PATIENCE and not self._spoke:
             await self.mic_stop(cancel=True)
             self.emit("notice", level="info", text=DEAF)
-
-    async def _ptt_done(self) -> None:
-        # Dikerjakan di luar aliran suara supaya pesan lain, misalnya tombol berhenti, tetap dilayani.
-        audio, self._ptt = self._ptt, []
-        await self.mic_stop()
-        self.spawn(self._heard(np.concatenate(audio), spoke=self._spoke))
 
     async def _heard(self, audio: np.ndarray, hands_free: bool = False, spoke: bool = False) -> None:
         level = rms(audio)
@@ -313,7 +344,7 @@ class Core:
         spoken = self._saying
         self.emit("transcribing", active=True)
         try:
-            tr = await asyncio.to_thread(self.whisper.transcribe, audio, s.speech.language, f"Percakapan santai dengan VIRA. {s.user.nickname}".strip())
+            tr = await asyncio.to_thread(self.whisper.transcribe, audio, s.speech.language, f"Percakapan santai dengan {s.companion.name}. {s.user.nickname}".strip())
         except Exception as e:
             log.error("Pengenalan suara gagal: %s", type(e).__name__)
             self.emit("notice", level="error", text="Pendengaranku lagi bermasalah. Coba ketik dulu ya.")
@@ -376,23 +407,37 @@ class Core:
     async def _life(self) -> None:
         while True:
             await asyncio.sleep(5)
-            aware = self.store.value.privacy.activity_allowed
-            p = await asyncio.to_thread(companion.read_presence, aware)
-            if aware:
-                self.ctx.activity.update(p.idle_seconds, p.app, p.name, p.title)
-            elif self.ctx.activity.app:
-                self.ctx.activity.clear()
-            self._track_window()
-            await self._feel_music(p.fullscreen)
-            for r in self.memory.due_reminders(time.time()):
-                self.emit("reminder", text=r["text"])
-                await self._announce(f"Eh, pengingat nih: {r['text']}.", "semangat")
-            if self.send is None or self._mic == "ptt" or (self._task and not self._task.done()):
-                continue
-            kind = self.policy.next_event(self.sm.state, p, self.ctx.activity if aware else None)
-            if kind and self.store.value.user.onboarded:
-                self.policy.spoken(kind)
-                await self._proactive(kind)
+            try:
+                await self._beat()
+            except Exception as e:  # satu kegagalan tidak boleh mematikan pengingat dan sapaan sampai VIRA dibuka ulang
+                log.error("Denyut VIRA gagal: %s", type(e).__name__, exc_info=e)
+
+    async def _beat(self) -> None:
+        aware = self.store.value.privacy.activity_allowed
+        p = await asyncio.to_thread(companion.read_presence, aware)
+        if aware:
+            self.ctx.activity.update(p.idle_seconds, p.app, p.name, p.title)
+        elif self.ctx.activity.app:
+            self.ctx.activity.clear()
+        self._track_window()
+        if self.send is None:  # belum ada yang bisa menampilkan, jadi pengingatnya ditunda dan tidak hilang
+            return
+        await self._feel_music(p.fullscreen)
+        for r in self.memory.due_reminders(time.time()):
+            self.emit("reminder", text=r["text"])
+            self._announce(f"Eh, pengingat nih: {r['text']}.", "semangat")
+        if self._busy():
+            return
+        if len(self.brain.fresh) >= 4 and time.monotonic() - self._talked > CHAT_OVER and (self._summing is None or self._summing.done()):
+            self._talked = time.monotonic()  # kalau gagal, dicoba lagi setelah jeda yang sama
+            self._summing = self.spawn(self._summarize())
+        kind = self.policy.next_event(self.sm.state, p, self.ctx.activity if aware else None)
+        if kind and self.store.value.user.onboarded:
+            self.policy.spoken(kind)
+            await self._proactive(kind)
+
+    def _busy(self) -> bool:
+        return self._mic == "ptt" or self.sm.state != State.IDLE or bool(self._task and not self._task.done())
 
     async def _feel_music(self, fullscreen: bool) -> None:
         """VIRA bergoyang pelan saat ada musik, kecuali sedang diminta tenang atau ada aplikasi layar penuh."""
@@ -411,10 +456,12 @@ class Core:
 
     async def _proactive(self, kind: str) -> None:
         ready = (await (await self.brain.local()).status())["status"] == "ready"
-        if not ready:
-            await self._announce(random.choice(FALLBACK_LINES[kind]), "senang")
+        fact = await self._fact(kind) if ready else ""
+        if self._busy():  # selama data tadi dibaca, pengguna sudah mengajak bicara lebih dulu
             return
-        fact = await self._fact(kind)
+        if not ready:
+            self._announce(random.choice(FALLBACK_LINES[kind]), "senang")
+            return
         self._task = self.spawn(self._turn(greeting_prompt(kind, remembers=self.store.value.privacy.memory_enabled and bool(self.memory.facts()), fact=fact), hidden=True))
 
     async def _fact(self, kind: str) -> str:
@@ -438,31 +485,37 @@ class Core:
             return now.app + (f', judul jendelanya "{now.title}"' if now.title and not self.store.value.llm.remote(self.net.online) else "")
         return ""
 
-    async def _announce(self, text: str, emotion: str) -> None:
+    def _announce(self, text: str, emotion: str) -> None:
         """Kalimat tetap tanpa model bahasa, misalnya pengingat."""
         self.emit("emotion", name=emotion)
         self.emit("message_done", id=uuid.uuid4().hex[:8], text=text)
         s = self.store.value
-        if s.speech.muted or s.companion.mode == "quiet" or self.sm.state != State.IDLE:
+        if s.speech.muted or s.companion.mode == "quiet" or self._busy():
             return
         q: Lines = asyncio.Queue()
         q.put_nowait((text, emotion))
         q.put_nowait(None)
+
+        async def speak() -> None:
+            try:
+                await self._speak(q, uuid.uuid4().hex[:8], True, time.perf_counter(), {})
+            finally:
+                if not self._playing and self.sm.state in (State.THINKING, State.SPEAKING):
+                    self.sm.to(State.IDLE)
+
         self.sm.to(State.THINKING)
-        await self._speak(q, uuid.uuid4().hex[:8], True, time.perf_counter(), {})
-        if not self._playing:
-            self.sm.to(State.IDLE)
+        self._task = self.spawn(speak())  # dicatat sebagai giliran, supaya bisa dihentikan dan tidak bertumpuk dengan jawaban
 
     async def poke(self, area: str) -> None:
         self.policy.user_activity()
-        if self.sm.state != State.IDLE:
+        if self._busy():
             return
         lines = {
             "kepala": [("malu", "Eh, kok dielus sih."), ("senang", "Hehe, enak juga."), ("usil", "Rambutku jadi berantakan, tanggung jawab ya.")],
             "badan": [("kaget", "Eh! Kaget tau."), ("usil", "Apa colek-colek? Kangen ya?"), ("bingung", "Hm? Ada apa?")],
         }
         emotion, text = random.choice(lines.get(area, lines["badan"]))
-        await self._announce(text, emotion)
+        self._announce(text, emotion)
 
     # permintaan dari antarmuka
     def snapshot(self) -> dict:
@@ -498,6 +551,7 @@ class Core:
         elif kind == "clear_conversation":
             await self.stop()
             self.brain.history.clear()
+            self.brain.fresh.clear()
             self.memory.clear("history")
             self.emit("conversation_cleared")
         elif kind == "memory_list":
@@ -515,10 +569,120 @@ class Core:
             if self._previewing:
                 self._previewing.cancel()  # contoh suara sebelumnya tidak boleh bercampur dengan yang baru
             self._previewing = self.spawn(self._preview(str(m.get("engine")), str(m.get("voice")), float(m.get("speed", 1.0))))
+        elif kind == "models":
+            await self._send_models()
+        elif kind == "model_use":
+            await self._use_model(str(m.get("name", "")).strip())
+        elif kind == "model_cancel":
+            if self.puller.busy:
+                self.puller.task.cancel()
+        elif kind == "model_try":
+            self.spawn(self._try_model())
+        elif kind == "my_voices":
+            self._send_voices()
+        elif kind == "voice_install":
+            self.studio.start(self._then_voices(self.studio.install()))
+        elif kind == "voice_sample":
+            if not self.studio.busy and self.studio.receive(str(m.get("id"))[:40], int(m["i"]), int(m["n"]), str(m["data"])):
+                self.studio.start(self.studio.check())
+        elif kind == "voice_learn":
+            # Tanpa centang izin, suaranya tidak dipelajari, dari mana pun permintaannya datang.
+            if m.get("allowed") is True:
+                self.studio.start(self._then_voices(self.studio.learn(str(m.get("name", "")))))
+        elif kind == "voice_cancel":
+            await self.studio.cancel()
+        elif kind == "voice_rename":
+            await asyncio.to_thread(self.studio.shelf.rename, str(m.get("id")), str(m.get("name", "")))
+            self._send_voices()
+        elif kind == "voice_remove":
+            await self._remove_voice(str(m.get("id")))
         elif kind == "diagnostics":
             self.emit("diagnostics", **await diagnostics.collect(self))
         else:
             log.warning("Pesan tidak dikenal: %s", str(kind)[:40])
+
+    # suara milik pengguna
+    def _send_voices(self) -> None:
+        self.emit("my_voices", **self.studio.state())
+        self.emit("snapshot", **self.snapshot())
+
+    async def _then_voices(self, work) -> None:
+        await work
+        self._send_voices()
+
+    async def _remove_voice(self, id: str) -> None:
+        s = self.store.value.speech
+        if s.engine == "tiru" and s.voice == id:
+            await self.stop()
+            self.store.patch({"speech": {"engine": "libra", "voice": "mayla"}})
+        try:
+            await asyncio.to_thread(self.studio.shelf.remove, id)
+        except OSError:
+            self.emit("notice", level="warn", text="Suara itu belum bisa dihapus karena sedang dipakai. Coba lagi sebentar.")
+        self._send_voices()
+
+    # pilihan model AI
+    async def _send_models(self) -> None:
+        local = await self.brain.local()
+        self.emit("models", **await models.describe(local), using=local.model, pull=self.puller.state if self.puller.busy else {})
+
+    async def _use_model(self, name: str) -> None:
+        """Memakai model pilihan pengguna. Yang belum ada diunduh dulu, dan model lama tetap dipakai sampai unduhannya selesai."""
+        if not models.NAME.fullmatch(name) or len(name) > 120:
+            self.emit("notice", level="warn", text="Nama modelnya belum benar. Contohnya: gemma4:12b")
+            return
+        if self.puller.busy:
+            self.emit("notice", level="info", text="Masih ada model yang sedang diunduh. Tunggu sampai selesai, atau batalkan dulu.")
+            return
+        base = self.store.value.llm.base_url
+        try:
+            have = (await Ollama(base, name, 2048, 0).status())["status"]
+        except LLMError:
+            have = "offline"
+        if have == "offline":
+            await asyncio.to_thread(_start_ollama)
+            for _ in range(20):
+                await asyncio.sleep(0.5)
+                if (have := (await Ollama(base, name, 2048, 0).status())["status"]) != "offline":
+                    break
+        if have == "ready":
+            await self._switch_model(name)
+            return
+        self.puller.task = self.spawn(self._fetch_model(base, name))
+
+    async def _fetch_model(self, base: str, name: str) -> None:
+        if await self.puller.run(base, name):
+            await self._switch_model(name)
+        await self._send_models()
+
+    async def _switch_model(self, name: str) -> None:
+        old = await self.brain.local()
+        self.store.patch({"llm": {"model": name, "provider": "ollama"}})
+        if old.model != name:
+            await old.unload()  # dua model sekaligus tidak muat di kebanyakan kartu grafis
+        self.emit("snapshot", **self.snapshot())
+        self.emit("llm", **await (await self.brain.local()).status())
+        await self._send_models()
+        self.spawn(self._try_model())
+
+    async def _try_model(self) -> None:
+        """Hasil uji sungguhan ditampilkan apa adanya, supaya pengguna tahu modelnya kuat atau tidak di laptop ini."""
+        p = await self.brain.local()
+        self.emit("model_trial", name=p.model, busy=True)
+        try:
+            self.emit("model_trial", name=p.model, **await models.trial(p))
+            await self.brain.rehearse()
+        except LLMError as e:
+            if e.code in ("garbled", "error") and not self.puller.busy:
+                await p.unload()  # berkas yang sedang dipakai tidak bisa dibuang
+                try:
+                    if await asyncio.to_thread(models.discard, p.model):
+                        self.emit("model_trial", name=p.model, error="Berkas model ini ternyata rusak, biasanya karena laptop mati saat mengunduh. Bagian yang rusak sedang kuunduh ulang.")
+                        self.puller.task = self.spawn(self._fetch_model(p.base, p.model))
+                        return
+                except OSError as err:
+                    log.warning("Berkas model yang rusak tidak bisa dibuang: %s", type(err).__name__)
+            self.emit("model_trial", name=p.model, error=e.message)
 
     def _send_memory(self) -> None:
         self.emit("memory", facts=self.memory.facts(), summaries=self.memory.summaries(20), reminders=self.memory.reminders())
@@ -542,6 +706,8 @@ class Core:
         if new.speech.stt_device != old.speech.stt_device:
             await asyncio.to_thread(self.whisper.unload)
             self.whisper.want = new.speech.stt_device
+        if old.speech.engine == "tiru" != new.speech.engine and not self.studio.busy:
+            await asyncio.to_thread(self.studio.changer.unload)  # memorinya sekitar 1 GB
         if new.control.network_mode != old.control.network_mode:
             await self.net.check()
         if new.companion.mode != "normal" and new.companion.mode != old.companion.mode:
@@ -550,7 +716,7 @@ class Core:
 
     async def _preview(self, engine: str, voice: str, speed: float) -> None:
         name = self.store.value.user.nickname
-        text = f"Halo{' ' + name if name else ''}! Aku VIRA. Kalau pakai suara ini, gimana menurutmu? Cocok nggak?"
+        text = f"Halo{' ' + name if name else ''}! Aku {self.store.value.companion.name}. Kalau pakai suara ini, gimana menurutmu? Cocok nggak?"
         try:
             first = True
             async for wav, _ in self.speaker.stream(text, engine, voice, max(0.6, min(1.6, speed)), self.net.online, "senang", sweet=self.store.value.speech.sweetness):
@@ -558,6 +724,11 @@ class Core:
                 first = False
         except TTSError as e:
             self.emit("notice", level="warn", text=str(e))
+
+
+def wants_silence(text: str, name: str) -> bool:
+    """"Udah, cukup, Vira" berarti minta diam. Nama asistennya boleh disebut di depan atau di belakang."""
+    return bool(_STOP.match(re.sub(rf"\b({re.escape(name)}|vira)\b", " ", text, flags=re.I)))
 
 
 def is_echo(heard: str, spoken: str) -> bool:
@@ -571,9 +742,15 @@ def is_echo(heard: str, spoken: str) -> bool:
 
 
 def _start_ollama() -> None:
+    """Menyalakan Ollama. Saat pemasangnya sedang bekerja, VIRA menunggu: berkas yang sedang dipakai membuat pembaruan Ollama gagal."""
     import os
     import shutil
 
+    import psutil
+
+    if any((p.info["name"] or "").lower().startswith("ollamasetup") for p in psutil.process_iter(["name"])):
+        log.info("Ollama sedang diperbarui, jadi tidak dinyalakan dulu")
+        return
     exe = shutil.which("ollama") or str(Path(os.environ.get("LOCALAPPDATA", "")) / "Programs" / "Ollama" / "ollama.exe")
     if Path(exe).exists():
         subprocess.Popen([exe, "serve"], creationflags=0x08000000 | 0x00000200, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)

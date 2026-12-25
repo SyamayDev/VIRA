@@ -207,6 +207,49 @@
           "license": "Apache-2.0"
         }
       ]
+    },
+    "tiru": {
+      "judul": "Tiru suara dari contoh rekaman (diunduh saat fiturnya pertama kali dipakai)",
+      "optional": true,
+      "done": "tiru/pisah.onnx",
+      "after": "tiru",
+      "files": [
+        {
+          "url": "https://huggingface.co/ResembleAI/chatterbox-turbo-ONNX/resolve/d21799bd0354adb85e348b8a0442a8405110a2cf/onnx/conditional_decoder_quantized.onnx",
+          "dest": "tiru/unduhan/conditional_decoder_quantized.onnx",
+          "bytes": 2202035,
+          "sha256": "2af3b150196d9d559cd3c91e03da80eb27a466032369dc2b57ea729cddad3ebb",
+          "license": "MIT"
+        },
+        {
+          "url": "https://huggingface.co/ResembleAI/chatterbox-turbo-ONNX/resolve/d21799bd0354adb85e348b8a0442a8405110a2cf/onnx/conditional_decoder_quantized.onnx_data",
+          "dest": "tiru/unduhan/conditional_decoder_quantized.onnx_data",
+          "bytes": 326548688,
+          "sha256": "4918ca09e05e41d2b4aa1ace6201d1cd911ffc58a42801002bab177d495cfe0a",
+          "license": "MIT"
+        },
+        {
+          "url": "https://huggingface.co/ResembleAI/chatterbox-turbo-ONNX/resolve/d21799bd0354adb85e348b8a0442a8405110a2cf/onnx/speech_encoder_quantized.onnx",
+          "dest": "tiru/unduhan/speech_encoder_quantized.onnx",
+          "bytes": 1205728,
+          "sha256": "5b6f15870a43cf97892df86fc550a0ef4763522d527cde72b2a4316f80a34de4",
+          "license": "MIT"
+        },
+        {
+          "url": "https://huggingface.co/ResembleAI/chatterbox-turbo-ONNX/resolve/d21799bd0354adb85e348b8a0442a8405110a2cf/onnx/speech_encoder_quantized.onnx_data",
+          "dest": "tiru/unduhan/speech_encoder_quantized.onnx_data",
+          "bytes": 354676576,
+          "sha256": "d59861fb55e806fbeee731da9d4f8ff819fb5735de5d15e262d902594ee4dbb6",
+          "license": "MIT"
+        },
+        {
+          "url": "https://huggingface.co/StemSplitio/htdemucs-ft-vocals-onnx/resolve/2ef0d757d3e226d0da85fb8c71514f464fcabdd0/htdemucs_ft_vocals_fp16weights.onnx",
+          "dest": "tiru/unduhan/pisah.onnx",
+          "bytes": 165612636,
+          "sha256": "0cbe651f535415c9d26a7bb614f7d322dd5a080fa0298f2e50f478030a994dce",
+          "license": "MIT"
+        }
+      ]
     }
   }
 }

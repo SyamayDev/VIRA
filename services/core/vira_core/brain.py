@@ -28,6 +28,7 @@ _ERROR_LINES = {
     "missing": "Model otakku belum terpasang. Buka pengaturan bagian Kesehatan, ya, di situ ada petunjuknya.",
     "timeout": "Aduh, aku kelamaan mikir. Coba ulangi sekali lagi ya.",
     "memory": "Memori laptopnya lagi penuh, jadi aku belum bisa mikir. Coba tutup aplikasi yang berat dulu.",
+    "broken": "Ollama di laptop ini tidak lengkap, biasanya karena pembaruannya terputus. Pasang ulang dari ollama.com, ya. Model yang sudah ada tetap aman kok.",
     "auth": "Kunci layanan online-nya ditolak, jadi aku pakai otak lokal dulu.",
 }
 
@@ -42,6 +43,8 @@ _NOT_DONE = "Hmm, yang itu belum berhasil aku kerjakan. Coba bilang sekali lagi 
 _PLAN_FIRST = "Ini tugas beberapa langkah. Panggil make_plan dulu dengan semua langkah yang dia minta, lalu kerjakan satu per satu sampai selesai."
 _UNFINISHED = ("(Pengingat sistem: rencanamu belum selesai. Yang belum: {left}. Lanjutkan sekarang dengan memanggil alatnya, tanpa menulis kalimat. "
                "Kalau langkah itu ternyata tidak perlu atau tidak bisa, jelaskan jujur apa yang sudah dan belum jadi.)")
+_ONLY_TALKS = ("Model AI yang dipilih sekarang hanya bisa mengobrol, jadi kamu TIDAK bisa membuka, mencari, membuat, atau mengatur apa pun di laptop. Bilang itu terus terang, "
+               "dan model yang bisa ada di Pengaturan, bagian Otak")
 STEPS_COMPLEX = 30  # batas langkah untuk tugas yang punya rencana
 _WRITE_TOKENS = 5000  # isi dokumen ditulis model di dalam panggilan alat, jadi ruangnya harus jauh lebih besar dari jawaban lisan
 # Panjang awal jawaban yang ditahan: untuk memeriksa janji kosong, melewati gumaman di antara alat, atau semuanya.
@@ -62,6 +65,7 @@ class Brain:
     def __init__(self, store: SettingsStore, ctx: tools.Ctx):
         self.store, self.ctx = store, ctx
         self.history: list[dict] = []
+        self.fresh: list[str] = []  # obrolan yang belum masuk ringkasan
         self._local: Ollama | None = None
         self._sig: tuple = ()
         self.active_model = ""
@@ -75,7 +79,8 @@ class Brain:
         if self._local is None or sig != self._sig:
             p = Ollama(c.base_url, c.model, c.context_length, c.keep_alive_minutes)
             st = await p.status()
-            spare = next((m for m in (c.fallback_model, *_SPARES) if m in st.get("models", [])), None)
+            have = st.get("models", [])
+            spare = next((m for m in (c.fallback_model, *_SPARES) if m in have), next(iter(have), None))
             if st["status"] == "missing" and spare:
                 p = Ollama(c.base_url, spare, c.context_length, c.keep_alive_minutes)
                 self.active_model = p.model
@@ -94,12 +99,28 @@ class Brain:
             return OpenAICompatible(c.online_base_url, c.online_model, get_api_key())
         return await self.local()
 
+    async def handy(self) -> bool:
+        """Benar kalau model yang menjawab bisa memakai alat. Sebagian model pilihan pengguna hanya bisa mengobrol."""
+        p = await self.provider()
+        return not isinstance(p, Ollama) or "tools" in await p.abilities()
+
+    async def rehearse(self) -> None:
+        """Model membaca kepribadian dan daftar alatnya lebih dulu, supaya pertanyaan pertama pengguna tidak menunggu itu."""
+        p = await self.local()
+        await p.warm()
+        if p.used:  # sudah ada pertanyaan yang datang lebih dulu, jadi semuanya sudah dibaca
+            return
+        p.used = True
+        handy = "tools" in await p.abilities()
+        async for _ in p.chat([{"role": "system", "content": self.system(handy)}, {"role": "user", "content": "Halo"}], tools.schemas(self.ctx) if handy else [], 1, 0.0):
+            pass
+
     # prompt
-    def system(self) -> str:
+    def system(self, handy: bool = True) -> str:
         s = self.store.value
         name = s.user.nickname or "teman"
-        parts = [self.persona.replace("{user}", name)]
-        if s.control.enabled:
+        parts = [self.persona.replace("{name}", s.companion.name).replace("{user}", name)]
+        if s.control.enabled and handy:
             parts.append(self.guide.replace("{user}", name))
         if s.privacy.memory_enabled:
             facts = self.ctx.memory.facts()[:40]
@@ -147,22 +168,26 @@ class Brain:
         """Jawab satu giliran. hidden dipakai untuk obrolan yang dimulai VIRA sendiri, tanpa alat."""
         self.ctx.turn = tools.Turn(user_text="" if hidden else text)
         entry = {"role": "user", "content": text}
-        base = [{"role": "system", "content": self.system()}, *self._trimmed(),
+        try:
+            handy = await self.handy()
+        except LLMError:  # Ollama mati: dijelaskan di bawah, saat jawabannya dicoba
+            handy = True
+        base = [{"role": "system", "content": self.system(handy)}, *self._trimmed(),
                 {"role": "user", "content": f"{self.context_line(text)}\n{text}"}]
         work: list[dict] = []
         said: list[str] = []
         s = self.store.value
-        kit = [] if hidden else tools.schemas(self.ctx)
+        kit = [] if hidden or not handy else tools.schemas(self.ctx)
         names = {k["function"]["name"] for k in kit}
-        big = not hidden and s.control.enabled and is_complex(text)
+        big = bool(kit) and s.control.enabled and is_complex(text)
         if big:  # obrolan lama dikurangi supaya bahan tugasnya muat
             base = [base[0], *base[1:-1][-6:], base[-1]]
             while len(base) > 2 and base[1]["role"] != "user":
                 del base[1]
         limit = max(s.control.max_steps, STEPS_COMPLEX) if big else s.control.max_steps
         nudged, chased, fails = False, 0, {}
-        likely = ["make_plan"] if big else [n for n in hint(text) if n in names]
-        off = "" if hidden or likely else self._switched_off(hint(text))
+        likely = ["make_plan"] if big else [n for n in hint(text, s.companion.name) if n in names]
+        off = "" if hidden or likely else self._switched_off(hint(text, s.companion.name)) if handy else _ONLY_TALKS if hint(text, s.companion.name) or is_complex(text) else ""
         if off:
             base[-1]["content"] += f"\n({off})"
             nudged = True  # tidak ada alat yang bisa ditagih
@@ -233,6 +258,7 @@ class Brain:
                 self.history.append(entry)
                 self.history.extend(_slim([m for m in work if m["role"] != "user"]))
                 self.history.append({"role": "assistant", "content": answer or "(dihentikan)"})
+                self.fresh = [*self.fresh, f"Dia: {text[:300]}", f"{s.companion.name}: {answer[:300]}"][-24:]
             del self.history[:-KEEP_MESSAGES * 2]
         return answer
 
@@ -295,6 +321,7 @@ class Brain:
 
         chunk: Chunk
         spoken = 0
+        provider.used = True
         async for chunk in provider.chat(messages, kit, max(s.max_tokens, _WRITE_TOKENS) if kit else s.max_tokens, s.temperature):
             if chunk.text:
                 spoken += len(chunk.text)
@@ -319,8 +346,8 @@ class Brain:
     async def ask_image(self, question: str, jpeg: bytes) -> str:
         """Penglihatan selalu memakai model lokal, jadi tangkapan layar tidak pernah keluar dari laptop."""
         p = await self.local()
-        if "vision" not in await p._capabilities():
-            raise tools.base.ToolError("Model yang terpasang belum bisa melihat gambar")
+        if "vision" not in await p.abilities():
+            raise tools.base.ToolError("Model AI yang sedang dipilih tidak bisa melihat gambar. Model yang bisa ada di Pengaturan, bagian Otak")
         out = []
         msgs = [{"role": "user", "images": [jpeg], "content":
                  "Ini tangkapan layar komputer. Jawab pertanyaan berikut hanya dari yang benar-benar terlihat, dalam bahasa Indonesia, singkat dan rinci. "
@@ -334,15 +361,17 @@ class Brain:
         return "".join(out).strip()
 
     async def summarize(self) -> str:
-        lines = [f"{'Dia' if m['role'] == 'user' else 'VIRA'}: {m['content'][:300]}" for m in self.history if m["role"] in ("user", "assistant") and m["content"]]
+        """Ringkasan obrolan sejak ringkasan terakhir. Kosong kalau obrolannya baru satu kali tanya jawab."""
+        lines = self.fresh
         if len(lines) < 4:
             return ""
         out = []
         p = await self.local()
         ask = ("Ringkas obrolan ini dalam satu atau dua kalimat bahasa Indonesia: topik dan hal yang masih perlu ditindaklanjuti. "
-               "Jangan tulis data rahasia. Balas hanya ringkasannya.\n\n" + "\n".join(lines[-24:]))
+               "Jangan tulis data rahasia. Balas hanya ringkasannya.\n\n" + "\n".join(lines))
         async for c in p.chat([{"role": "user", "content": ask}], [], 140, 0.2):
             out.append(c.text)
+        self.fresh = self.fresh[len(lines):] if self.fresh[:len(lines)] == lines else self.fresh
         return ReplyParserText("".join(out))
 
 

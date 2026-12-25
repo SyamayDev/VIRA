@@ -46,6 +46,7 @@ export function useVira(hooks: React.RefObject<Hooks | null>) {
 
   const stopMic = useCallback((cancel = false) => {
     mic.stop();
+    player.setDucked(false); // mikrofon bisa dimatikan tepat saat suara VIRA sedang dikecilkan karena disela
     if (micRef.current) send({ type: "mic_stop", cancel });
     setMicMode("");
     setHearing(false);
@@ -68,7 +69,7 @@ export function useVira(hooks: React.RefObject<Hooks | null>) {
   }, [send, stopMic]);
 
   const startMic = useCallback(async (mode: "ptt" | "hands_free") => {
-    if (!conn.current?.connected) return notify("VIRA belum siap, tunggu sebentar ya.");
+    if (!conn.current?.connected) return notify(`${settingsRef.current?.companion.name ?? "VIRA"} belum siap, tunggu sebentar ya.`);
     try {
       await mic.start(settingsRef.current?.speech.mic);
       if (!mic.active) return;
@@ -116,7 +117,10 @@ export function useVira(hooks: React.RefObject<Hooks | null>) {
           setOnline(m.online);
           setState(m.state);
           player.setVolume(s.speech.volume);
-          if (s.speech.muted) player.stop(); // contoh suara di Pengaturan tetap terdengar meski suara sedang dibisukan
+          if (s.speech.muted && player.playing) { // contoh suara di Pengaturan tetap terdengar meski suara sedang dibisukan
+            player.stop();
+            send({ type: "playback_finished" }); // tanpa ini VIRA mengira dirinya masih bicara
+          }
           void window.vira.sync(s);
           if (m.recovered && !greeted.current) setToast("Berkas pengaturan sempat rusak, jadi sebagian kembali ke bawaan. Salinannya disimpan di folder data.");
           if (!greeted.current && !s.user.onboarded) void window.vira.openSettings("mulai");
@@ -145,7 +149,7 @@ export function useVira(hooks: React.RefObject<Hooks | null>) {
         }
         case "message_done": {
           const known = live.current?.id === m.id;
-          live.current = null;
+          if (known) live.current = null; // pengingat bisa datang di tengah jawaban lain yang masih ditulis
           if (known) setItems((old) => old.map((i) => (i.kind === "vira" && i.id === m.id ? { ...i, text: m.text || i.text, live: false } : i)));
           else if (m.text) push({ kind: "vira", id: m.id, text: m.text });
           if (m.text) {
@@ -185,7 +189,7 @@ export function useVira(hooks: React.RefObject<Hooks | null>) {
         case "speech_stop": player.stop(); fadeBubble(2500); break;
         case "hearing": setHearing(m.active); if (player.playing || !m.active) player.setDucked(m.active); break;
         case "transcribing": setTranscribing(m.active); break;
-        case "mic": if (!m.mode && micRef.current) { mic.stop(); setMicMode(""); } break;
+        case "mic": if (!m.mode && micRef.current) { mic.stop(); player.setDucked(false); setMicMode(""); } break;
         case "confirm": setConfirms((c) => [...c, m as unknown as ConfirmRequest]); break;
         case "confirm_closed": setConfirms((c) => c.filter((x) => x.id !== m.id)); break;
         case "conversation_cleared": setItems([]); setBubble(null); break;
